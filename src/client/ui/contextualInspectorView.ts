@@ -1,5 +1,6 @@
 import {
   DEEP_SPACE_STRUCTURES,
+  FLEET_SCUTTLE_SALVAGE_RATE,
   SHIP_CLASSES,
 } from '../../shared/config/index.ts';
 import type { FleetStance, PlayerSlotId } from '../../shared/protocol/commands.ts';
@@ -174,6 +175,55 @@ export function renderFleetMergeModalHtml(params: RenderFleetMergeModalParams): 
         </div>
         <div class="hud-modal-actions">
           <button type="button" class="hud-btn" data-fleet-merge-close>Cancel</button>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+export interface RenderFleetDisbandModalParams {
+  readonly sim: SimulationView;
+  readonly fleet: FleetInstance;
+}
+
+export function renderFleetDisbandModalHtml(
+  params: RenderFleetDisbandModalParams,
+): string {
+  const { sim, fleet } = params;
+  const fleetShips = sim.getShipsInFleet(fleet.id);
+  let reclaimedSupply = 0;
+  let salvageOre = 0;
+  let salvageCrystal = 0;
+  for (const ship of fleetShips) {
+    const cfg = SHIP_CLASSES[ship.shipClassId];
+    reclaimedSupply += cfg.supplyCost;
+    if (ship.shipClassId !== 'fighter') {
+      salvageOre += Math.floor(cfg.cost.ore * FLEET_SCUTTLE_SALVAGE_RATE);
+      salvageCrystal += Math.floor(cfg.cost.crystal * FLEET_SCUTTLE_SALVAGE_RATE);
+    }
+  }
+  const salvagePct = Math.round(FLEET_SCUTTLE_SALVAGE_RATE * 100);
+
+  return `
+    <div class="hud-modal-backdrop" data-fleet-disband-backdrop>
+      <div class="hud-modal-card" role="dialog" aria-modal="true" aria-label="Disband ${fleet.name}" style="border-color: rgba(248, 113, 113, 0.7);">
+        <div class="hud-modal-header">
+          <div class="hud-modal-title">Disband ${fleet.name}?</div>
+          <button type="button" class="hud-btn" data-fleet-disband-close aria-label="Close">✕</button>
+        </div>
+        <div class="hud-modal-summary">
+          <div>
+            Scuttling <strong>${fleetShips.length} live ship${fleetShips.length === 1 ? '' : 's'}</strong> will immediately reclaim <strong>+${reclaimedSupply} Fleet Supply</strong> and recover <strong>+${salvageOre} Ore / +${salvageCrystal} Crystal</strong> (${salvagePct}% salvage).
+          </div>
+          <div>
+            Any queued replacements for this fleet will be cancelled for a 100% refund. To keep these ships instead, use <strong>Merge</strong>.
+          </div>
+        </div>
+        <div class="hud-modal-actions">
+          <button type="button" class="hud-btn" data-fleet-disband-confirm="${fleet.id}" style="border-color: rgba(248, 113, 113, 0.8); color: #fecaca;">
+            Scuttle &amp; Disband
+          </button>
+          <button type="button" class="hud-btn" data-fleet-disband-close>Cancel</button>
         </div>
       </div>
     </div>
