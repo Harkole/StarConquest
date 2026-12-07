@@ -172,6 +172,137 @@ describe('GameSimulation — Orbital Ring Builder, Economy & Harvesters', () => 
     expect(p1.ore + p1.crystal).toBeGreaterThan(initialTotalResources);
   });
 
+  it('recovers automatically when a deposit runs dry mid-harvest with <50% cargo (unloads partial cargo, then transits to Central Nexus)', () => {
+    const sim = new GameSimulation('standard_tactical');
+    const p1 = sim.getPlayerState('player_1');
+    const homeworld = sim.getPlanetState('system_starter_1_homeworld');
+    const cnc = homeworld.structures[0];
+    expect(cnc).toBeDefined();
+    if (!cnc) {
+      return;
+    }
+
+    // Lock C&C focus to Crystal so the Harvester specifically targets Crystal deposits
+    expect(
+      sim.submitCommand({
+        type: 'SET_REFINERY_TARGET',
+        playerId: 'player_1',
+        structureId: cnc.id,
+        targetResource: 'crystal',
+      }).ok,
+    ).toBe(true);
+
+    const h = sim.getAllHarvesters().find((u) => u.ownerId === 'player_1');
+    expect(h).toBeDefined();
+    if (!h) {
+      return;
+    }
+
+    // Exhaust all local Crystal belts in system_starter_1 except one rock with 2 reserves left
+    const localCrystalBelts = sim
+      .getMiningBeltsInSystem('system_starter_1')
+      .filter((b) => b.resourceType === 'crystal');
+    expect(localCrystalBelts.length).toBeGreaterThan(0);
+    const lastRock = localCrystalBelts[0];
+    expect(lastRock).toBeDefined();
+    if (!lastRock) {
+      return;
+    }
+    for (const belt of localCrystalBelts) {
+      belt.remainingReserves = belt.id === lastRock.id ? 2 : 0;
+    }
+
+    // Position the Harvester actively mining the last Crystal rock with <50% cargo (10 / 40)
+    const startingCrystal = p1.crystal;
+    h.cargoType = 'crystal';
+    h.cargoAmount = 10;
+    h.targetBeltId = lastRock.id;
+    h.state = 'mining';
+    h.position = { x: lastRock.position.x + 11.5, z: lastRock.position.z };
+
+    // Tick past exhaustion: rock hits 0 while cargo is still < 20 (50% capacity)
+    sim.stepTick(1.0);
+    expect(lastRock.remainingReserves).toBe(0);
+    sim.stepTick(1.0);
+    sim.stepTick(1.0);
+
+    // Must NOT deadlock in transiting_to_hub with partial cargo; must return to dropoff first
+    expect(h.state).toBe('returning_to_dropoff');
+
+    // Step until it unloads partial Crystal cargo and then transits to Central Nexus
+    let observedTransitToHub = false;
+    let reachedCentralHub = false;
+    for (let i = 0; i < 160; i++) {
+      sim.stepTick(1.0);
+      const currentState: string = h.state;
+      if (currentState === 'transiting_to_hub') {
+        expect(h.cargoAmount).toBe(0);
+        observedTransitToHub = true;
+      }
+      if (h.currentSystemId === 'system_central_hub') {
+        reachedCentralHub = true;
+        break;
+      }
+    }
+
+    expect(p1.crystal).toBeGreaterThanOrEqual(startingCrystal + 10);
+    expect(observedTransitToHub).toBe(true);
+    expect(reachedCentralHub).toBe(true);
+  });
+
+  it('continues to another local deposit of the same resource when a rock runs dry at <50% cargo, and returns to dropoff if Central Nexus is also dry', () => {
+    const sim = new GameSimulation('standard_tactical');
+    const h = sim.getAllHarvesters().find((u) => u.ownerId === 'player_1');
+    expect(h).toBeDefined();
+    if (!h) {
+      return;
+    }
+
+    const localOreBelts = sim
+      .getMiningBeltsInSystem('system_starter_1')
+      .filter((b) => b.resourceType === 'ore');
+    expect(localOreBelts.length).toBeGreaterThanOrEqual(2);
+    const depletedRock = localOreBelts[0];
+    const backupRock = localOreBelts[1];
+    expect(depletedRock).toBeDefined();
+    expect(backupRock).toBeDefined();
+    if (!depletedRock || !backupRock) {
+      return;
+    }
+
+    depletedRock.remainingReserves = 0;
+    h.cargoType = 'ore';
+    h.cargoAmount = 8;
+    h.targetBeltId = depletedRock.id;
+    h.state = 'mining';
+
+    sim.stepTick(0.5);
+    sim.stepTick(0.5);
+
+    // Should fly to another local Ore rock instead of sitting idle or dropping cargo
+    expect(h.state).toBe('flying_to_belt');
+    expect(h.targetBeltId).not.toBeNull();
+    expect(h.targetBeltId).not.toBe(depletedRock.id);
+    expect(h.cargoType).toBe('ore');
+
+    // Now simulate being in Central Nexus with partial crystal cargo and all hub crystal rocks exhausted
+    for (const belt of sim.getMiningBeltsInSystem('system_central_hub')) {
+      if (belt.resourceType === 'crystal') {
+        belt.remainingReserves = 0;
+      }
+    }
+    h.currentSystemId = 'system_central_hub';
+    h.cargoType = 'crystal';
+    h.cargoAmount = 12;
+    h.targetBeltId = null;
+    h.state = 'flying_to_belt';
+
+    sim.stepTick(0.5);
+    // Must return partial crystal cargo to dropoff rather than overwriting cargoType to ore or stalling
+    expect(h.state).toBe('returning_to_dropoff');
+    expect(h.cargoType).toBe('crystal');
+  });
+
   it('limits a Refinery to 2 simultaneous unloading Harvesters in Standard Tactical (queueing the 3rd), supports resource focus, and reassigns on platform loss', () => {
     const sim = new GameSimulation('standard_tactical');
     const p1 = sim.getPlayerState('player_1');

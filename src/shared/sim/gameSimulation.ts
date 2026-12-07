@@ -3676,6 +3676,19 @@ export class GameSimulation implements SimulationView {
       homeLookup = this.getStructureById(harvester.homeStructureId);
     }
 
+    // Defensive invariant: never deadlock in transiting_to_hub while holding partial cargo
+    if (harvester.state === 'transiting_to_hub' && harvester.cargoAmount > 0) {
+      harvester.targetBeltId = null;
+      harvester.targetRockWorldPos = null;
+      harvester.state = 'returning_to_dropoff';
+    } else if (
+      harvester.state === 'transiting_to_hub' &&
+      harvester.currentSystemId === 'system_central_hub'
+    ) {
+      harvester.targetBeltId = null;
+      harvester.state = 'flying_to_belt';
+    }
+
     if (
       (harvester.mineCrossSystemHub || harvester.state === 'transiting_to_hub') &&
       harvester.currentSystemId !== 'system_central_hub' &&
@@ -3706,8 +3719,18 @@ export class GameSimulation implements SimulationView {
     }
 
     if (harvester.state === 'flying_to_belt') {
-      if (homeLookup && homeLookup.structure.targetResource !== 'auto') {
-        harvester.cargoType = homeLookup.structure.targetResource;
+      const targetFocus = homeLookup?.structure.targetResource ?? 'auto';
+      if (targetFocus !== 'auto') {
+        if (harvester.cargoAmount > 0 && harvester.cargoType !== targetFocus) {
+          // Home platform focus changed while carrying partial cargo of the other resource -> unload first
+          harvester.targetBeltId = null;
+          harvester.targetRockWorldPos = null;
+          harvester.state = 'returning_to_dropoff';
+          return;
+        }
+        if (harvester.cargoAmount === 0) {
+          harvester.cargoType = targetFocus;
+        }
       }
 
       let belt = this.miningBelts.find(
@@ -3718,22 +3741,37 @@ export class GameSimulation implements SimulationView {
           b.resourceType === harvester.cargoType,
       );
       if (!belt) {
-        belt = this.selectBestBeltInSystem(harvester);
-        harvester.targetBeltId = belt?.id ?? null;
-        if (belt) {
+        const candidateBelt = this.selectBestBeltInSystem(harvester, targetFocus);
+        if (
+          candidateBelt &&
+          (harvester.cargoAmount === 0 || candidateBelt.resourceType === harvester.cargoType)
+        ) {
+          belt = candidateBelt;
+          harvester.targetBeltId = belt.id;
           harvester.cargoType = belt.resourceType;
           harvester.miningStandoffAngle = Math.atan2(
             harvester.position.z - belt.position.z,
             harvester.position.x - belt.position.x,
           );
+        } else {
+          harvester.targetBeltId = null;
         }
       }
       if (!belt) {
+        if (harvester.cargoAmount > 0) {
+          // No more deposits of the carried resource remain in this system -> unload partial cargo first
+          harvester.targetRockWorldPos = null;
+          harvester.state = 'returning_to_dropoff';
+          return;
+        }
         // Local deposits of this resource are exhausted -> automatically venture into the Central Nexus via wormhole
         if (
           harvester.currentSystemId !== 'system_central_hub' &&
           this.miningBelts.some(
-            (b) => b.systemId === 'system_central_hub' && b.remainingReserves > 0,
+            (b) =>
+              b.systemId === 'system_central_hub' &&
+              b.remainingReserves > 0 &&
+              (targetFocus === 'auto' || b.resourceType === targetFocus),
           )
         ) {
           harvester.state = 'transiting_to_hub';
@@ -3992,6 +4030,7 @@ export class GameSimulation implements SimulationView {
 
   private selectBestBeltInSystem(
     harvester: HarvesterUnitState,
+    targetFocus: ResourceTargetFocus = 'auto',
   ): AsteroidMiningBeltNode | undefined {
     const candidates = this.miningBelts.filter(
       (b) => b.systemId === harvester.currentSystemId && b.remainingReserves > 0,
@@ -4026,6 +4065,9 @@ export class GameSimulation implements SimulationView {
             b.remainingReserves > 0,
         );
       if (hubHasResource) {
+        return undefined;
+      }
+      if (targetFocus !== 'auto') {
         return undefined;
       }
     }
