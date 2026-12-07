@@ -297,6 +297,7 @@ Ship 3D lengths scale from `SHIP_CLASSES[id].maxHull` (`src/shared/config/ships.
 * **Concept Reference**: ![Havoc Destroyer Concept Art](./destroyer-havoc-concept.jpg)
 * **Orthographic Blueprint**: ![Havoc Destroyer Orthographic Reference](./destroyer-havoc-orthographic.jpg)
 * **Renderer Implementation**: `ShipModelLibrary.buildHavocDestroyerMesh` in [shipModels.ts](../src/client/renderer/shipModels.ts) (also docked in Titan Orbital Dockyard outer escort alcoves via [stationModels.ts](../src/client/renderer/stationModels.ts))
+* **Experimental Static GLB Override (Branch `feature/glb-destroyer-model`)**: Preloads `public/models/destroyer.glb` via [destroyerGlbModel.ts](../src/client/renderer/destroyerGlbModel.ts) (`GLTFLoader`), centers and rotates `+90°` around Y (`-X` bow → `+Z` forward), scales to canonical `4.8u` length, computes smooth vertex normals, and tunes `metalness: 0.45` / `roughness: 0.58` over the baked `baseColorTexture` while keeping the procedural Havoc mesh as a headless/load-time fallback.
 
 #### Anatomical Breakdown ("Havoc" Class — `~4.8u` Length, `4.0x` Stinger)
 1. **Elongated Rectangular Armored Bow & Central Spine Plating (`+Z` Bow)**:

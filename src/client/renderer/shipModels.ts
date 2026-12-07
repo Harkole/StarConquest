@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import type { ShipClassId } from '../../shared/config/index.ts';
 import type { PlayerSlotId } from '../../shared/protocol/commands.ts';
+import {
+  attachDestroyerGlbModel,
+  preloadDestroyerGlb,
+} from './destroyerGlbModel.ts';
 import { FACTION_PALETTES } from './factionColors.ts';
 import { createProceduralHullTextures } from './proceduralHullTextures.ts';
 
@@ -23,6 +27,10 @@ export interface ShipModelBuildOptions {
  * `HarvesterFleetRenderer` and future fleet navigation heading math.
  */
 export class ShipModelLibrary {
+  constructor() {
+    void preloadDestroyerGlb();
+  }
+
   private readonly hullTextures = createProceduralHullTextures();
 
   // Standardized PBR Materials with procedural industrial hull textures per docs/artstyle.md
@@ -772,6 +780,20 @@ export class ShipModelLibrary {
 
     const root = new THREE.Group();
     root.name = 'ship_destroyer_havoc';
+
+    // Experimental GLB model replacement: attaches synchronously once preloaded,
+    // or hot-swaps over the temporary procedural fallback as soon as `destroyer.glb` loads.
+    if (
+      attachDestroyerGlbModel(root, {
+        wireframe,
+        wireframeMaterial: this.buildingWireframeMat,
+      })
+    ) {
+      if (scale !== 1.0) {
+        root.scale.setScalar(scale);
+      }
+      return root;
+    }
 
     const hullMat = wireframe ? this.buildingWireframeMat : this.primaryHullMat;
     const ochreMat = wireframe ? this.buildingWireframeMat : this.accentOchreMat;
