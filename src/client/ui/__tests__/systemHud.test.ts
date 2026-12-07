@@ -400,6 +400,26 @@ class FakeHudElement {
           el.dataset.placeDeepspace = m[1]!;
           matches.push(el);
         }
+      } else if (selector === '[data-fleet-merge-open]') {
+        const regex = /data-fleet-merge-open="([^"]+)"/g;
+        for (const m of this.html.matchAll(regex)) {
+          const el = new FakeHudElement();
+          el.dataset.fleetMergeOpen = m[1]!;
+          matches.push(el);
+        }
+      } else if (selector === '[data-fleet-merge-src]') {
+        const regex = /data-fleet-merge-src="([^"]+)"\s+data-fleet-merge-dst="([^"]+)"/g;
+        for (const m of this.html.matchAll(regex)) {
+          const el = new FakeHudElement();
+          el.dataset.fleetMergeSrc = m[1]!;
+          el.dataset.fleetMergeDst = m[2]!;
+          matches.push(el);
+        }
+      } else if (selector === '[data-fleet-merge-close]') {
+        const regex = /data-fleet-merge-close/g;
+        for (const _m of this.html.matchAll(regex)) {
+          matches.push(new FakeHudElement());
+        }
       }
       this.interactiveBySelector.set(selector, matches);
     }
@@ -898,5 +918,78 @@ describe('systemHud — battle simulator section visibility', () => {
       (globalThis as { document?: unknown }).document = prevDoc;
       (globalThis as { window?: unknown }).window = prevWin;
     }
+  });
+
+  it('opens a target fleet picker modal on Merge click and merges into the chosen fleet', () => {
+    runWithFakeDom(() => {
+      const adapter = new LocalSimAdapter('standard_tactical');
+      const sim = adapter.simulation;
+      const sceneManager = createFakeSceneManager(adapter);
+      const container = new FakeHudElement();
+
+      // Create 6 fleets so the modal lists 5 target fleets (> 4 scrollable threshold)
+      for (let i = 1; i <= 6; i++) {
+        expect(
+          sim.submitCommand({
+            type: 'CREATE_FLEET',
+            playerId: 'player_1',
+            name: `Fleet #${i}`,
+            rallySystemId: 'system_starter_1',
+            rallyPosition: { x: 100 + i * 20, z: 0 },
+            stance: 'aggressive',
+            autoResupply: false,
+          }).ok,
+        ).toBe(true);
+      }
+
+      const fleets = sim.getFleetsForPlayer('player_1');
+      expect(fleets).toHaveLength(6);
+      const sourceFleet = fleets[0]!;
+      const targetFleet = fleets[4]!;
+
+      const hud = mountSystemHud(
+        container as unknown as HTMLElement,
+        sim.galaxy,
+        sceneManager,
+      );
+      sceneManager.selectFleet(sourceFleet.id);
+
+      // Inspector renders a single Merge button instead of per-fleet inline merge buttons
+      const mergeOpenBtn = container.querySelector('[data-fleet-merge-open]');
+      expect(mergeOpenBtn).not.toBeNull();
+      expect(mergeOpenBtn?.dataset.fleetMergeOpen).toBe(sourceFleet.id);
+
+      const modalLayer = container.children.find(
+        (c) => c.className === 'hud-modal-layer',
+      )!;
+      expect(modalLayer).toBeDefined();
+      expect(modalLayer.style.display).toBe('none');
+
+      // Clicking Merge opens the modal listing the other 5 fleets
+      mergeOpenBtn!.click();
+      expect(modalLayer.style.display).toBe('flex');
+      expect(modalLayer.innerHTML).toContain('hud-merge-fleet-list');
+      const targetBtns = modalLayer.querySelectorAll('[data-fleet-merge-src]');
+      expect(targetBtns).toHaveLength(5);
+
+      // Clicking Cancel closes without merging
+      modalLayer.querySelector('[data-fleet-merge-close]')!.click();
+      expect(modalLayer.style.display).toBe('none');
+      expect(sim.getFleetsForPlayer('player_1')).toHaveLength(6);
+
+      // Reopen and click Fleet #5 -> merges sourceFleet into targetFleet and selects targetFleet
+      mergeOpenBtn!.click();
+      const pickTarget = modalLayer
+        .querySelectorAll('[data-fleet-merge-src]')
+        .find((b) => b.dataset.fleetMergeDst === targetFleet.id);
+      expect(pickTarget).toBeDefined();
+      pickTarget!.click();
+
+      expect(modalLayer.style.display).toBe('none');
+      expect(sim.getFleetsForPlayer('player_1')).toHaveLength(5);
+      expect(sceneManager.getSelectedFleetId()).toBe(targetFleet.id);
+
+      hud.dispose();
+    });
   });
 });

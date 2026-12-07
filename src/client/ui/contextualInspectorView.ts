@@ -96,12 +96,7 @@ export function renderFleetInspectorHtml(params: RenderFleetInspectorParams): st
       `<button type="button" class="hud-btn ${fleet.stance === opt.id ? 'active' : ''}" data-fleet-stance="${opt.id}" data-fleet-id="${fleet.id}">${opt.label}</button>`,
   ).join('');
 
-  const mergeBtns = otherFleets
-    .map(
-      (other) =>
-        `<button type="button" class="hud-btn" data-fleet-merge-src="${fleet.id}" data-fleet-merge-dst="${other.id}">Merge → ${other.name}</button>`,
-    )
-    .join('');
+  const mergeBtnHtml = `<button type="button" class="hud-btn" data-fleet-merge-open="${fleet.id}" ${otherFleets.length === 0 ? 'disabled' : ''}>Merge</button>`;
 
   return `
     <div class="slot-detail-box" data-inspector-kind="fleet" style="flex-direction: column; align-items: stretch;">
@@ -123,7 +118,7 @@ export function renderFleetInspectorHtml(params: RenderFleetInspectorParams): st
             Flee
           </button>
           <button type="button" class="hud-btn" data-fleet-split="${fleet.id}" ${fleetShips.length < 2 ? 'disabled' : ''}>Split</button>
-          ${mergeBtns}
+          ${mergeBtnHtml}
           <button type="button" class="hud-btn" data-fleet-disband="${fleet.id}">Disband</button>
           <button type="button" class="hud-btn" data-action="clear-selection">Close</button>
         </div>
@@ -134,6 +129,52 @@ export function renderFleetInspectorHtml(params: RenderFleetInspectorParams): st
       <div class="hud-btn-row" style="margin-top: 6px;">
         <span class="econ-label" style="margin-right: 4px;">STANCE:</span>
         ${fleetStanceBtns}
+      </div>
+    </div>
+  `;
+}
+
+export interface RenderFleetMergeModalParams {
+  readonly sim: SimulationView;
+  readonly sourceFleet: FleetInstance;
+  readonly targetFleets: readonly FleetInstance[];
+}
+
+export function renderFleetMergeModalHtml(params: RenderFleetMergeModalParams): string {
+  const { sim, sourceFleet, targetFleets } = params;
+  const rowsHtml = targetFleets
+    .map((target) => {
+      const ships = sim.getShipsInFleet(target.id);
+      const sys = sim.galaxy.systems.find((s) => s.id === target.orderSystemId);
+      const sysLabel = sys?.name ?? target.orderSystemId;
+      return `<button
+        type="button"
+        class="hud-btn hud-merge-fleet-option"
+        data-fleet-merge-src="${sourceFleet.id}"
+        data-fleet-merge-dst="${target.id}"
+      >
+        <strong>${target.name}</strong>
+        <span class="hud-merge-fleet-meta">${ships.length} ship${ships.length === 1 ? '' : 's'} • ${sysLabel}</span>
+      </button>`;
+    })
+    .join('');
+
+  return `
+    <div class="hud-modal-backdrop" data-fleet-merge-backdrop>
+      <div class="hud-modal-card" role="dialog" aria-modal="true" aria-label="Merge ${sourceFleet.name}">
+        <div class="hud-modal-header">
+          <div class="hud-modal-title">Merge ${sourceFleet.name}</div>
+          <button type="button" class="hud-btn" data-fleet-merge-close aria-label="Close">✕</button>
+        </div>
+        <div class="hud-modal-subtitle">
+          Select a target fleet to merge <strong>${sourceFleet.name}</strong> into:
+        </div>
+        <div class="hud-merge-fleet-list" data-fleet-merge-list>
+          ${rowsHtml}
+        </div>
+        <div class="hud-modal-actions">
+          <button type="button" class="hud-btn" data-fleet-merge-close>Cancel</button>
+        </div>
       </div>
     </div>
   `;
