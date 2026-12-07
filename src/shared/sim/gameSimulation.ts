@@ -1,6 +1,7 @@
 import {
   CNC_EMERGENCY_HARVESTER_REBUILD_SECONDS,
   DEEP_SPACE_STRUCTURES,
+  FLEET_SCUTTLE_SALVAGE_RATE,
   MATCH_PRESETS,
   ORBITAL_CANCEL_REFUND_RATE,
   ORBITAL_DECOMMISSION_REFUND_RATE,
@@ -2826,9 +2827,32 @@ export class GameSimulation implements SimulationView {
         }
       }
     }
-    for (const ship of this.combatShips) {
-      if (ship.fleetId === fleetId) {
-        ship.fleetId = null;
+    const player = this.players.get(playerId);
+    const scuttledCarrierIds = new Set<string>();
+    const fleetShips = this.combatShips.filter((s) => s.fleetId === fleetId);
+    for (const ship of fleetShips) {
+      if (ship.shipClassId === 'carrier') {
+        scuttledCarrierIds.add(ship.id);
+      }
+      if (player && ship.shipClassId !== 'fighter') {
+        const cfg = SHIP_CLASSES[ship.shipClassId];
+        player.ore += Math.floor(cfg.cost.ore * FLEET_SCUTTLE_SALVAGE_RATE);
+        player.crystal += Math.floor(cfg.cost.crystal * FLEET_SCUTTLE_SALVAGE_RATE);
+      }
+      this.destroyCombatShip(ship.id);
+    }
+    // Also scuttle any fighters tethered to carriers that were just scuttled
+    if (scuttledCarrierIds.size > 0) {
+      const orphanedFighters = this.combatShips
+        .filter(
+          (s) =>
+            s.shipClassId === 'fighter' &&
+            s.tetherHostId !== null &&
+            scuttledCarrierIds.has(s.tetherHostId),
+        )
+        .map((s) => s.id);
+      for (const fighterId of orphanedFighters) {
+        this.destroyCombatShip(fighterId);
       }
     }
     this.fleets.splice(idx, 1);

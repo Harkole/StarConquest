@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CNC_EMERGENCY_HARVESTER_REBUILD_SECONDS,
   ORBITAL_STRUCTURES,
+  SHIP_CLASSES,
   normalizeMatchSetupConfig,
 } from '../../config/index.ts';
 import {
@@ -1327,6 +1328,46 @@ describe('GameSimulation — Orbital Ring Builder, Economy & Harvesters', () => 
     sim.stepTick(0.5);
     expect(dockyard.productionQueue).toHaveLength(1);
     expect(dockyard.productionQueue[0]?.shipClassId).toBe('destroyer');
+
+    // 8. Test Disband Fleet: cancels queued order (100% refund), scuttles live ships (50% salvage), and reclaims all Fleet Supply
+    const oreBeforeDisband = p1.ore;
+    const crystalBeforeDisband = p1.crystal;
+    const supplyBeforeDisband = p1.supplyUsed;
+    const shipsBeforeDisband = sim.getShipsInFleet(fleet.id);
+    const queuedRefundOre = SHIP_CLASSES.destroyer.cost.ore;
+    const queuedRefundCrystal = SHIP_CLASSES.destroyer.cost.crystal;
+    const queuedSupply = SHIP_CLASSES.destroyer.supplyCost;
+    const expectedSalvageOre = shipsBeforeDisband.reduce(
+      (sum, s) => sum + Math.floor(SHIP_CLASSES[s.shipClassId].cost.ore * 0.5),
+      0,
+    );
+    const expectedSalvageCrystal = shipsBeforeDisband.reduce(
+      (sum, s) => sum + Math.floor(SHIP_CLASSES[s.shipClassId].cost.crystal * 0.5),
+      0,
+    );
+    const expectedSupplyReclaimed =
+      queuedSupply +
+      shipsBeforeDisband.reduce(
+        (sum, s) => sum + SHIP_CLASSES[s.shipClassId].supplyCost,
+        0,
+      );
+    expect(
+      sim.submitCommand({
+        type: 'DISBAND_FLEET',
+        playerId: 'player_1',
+        fleetId: fleet.id,
+      }).ok,
+    ).toBe(true);
+    expect(sim.getFleetsForPlayer('player_1')).toHaveLength(0);
+    expect(dockyard.productionQueue).toHaveLength(0);
+    expect(
+      sim.getAllCombatShips().filter((s) => s.ownerId === 'player_1'),
+    ).toHaveLength(0);
+    expect(p1.supplyUsed).toBe(supplyBeforeDisband - expectedSupplyReclaimed);
+    expect(p1.ore).toBe(oreBeforeDisband + queuedRefundOre + expectedSalvageOre);
+    expect(p1.crystal).toBe(
+      crystalBeforeDisband + queuedRefundCrystal + expectedSalvageCrystal,
+    );
   });
 
   it('resolves 5-class RPS combat, stances (Aggressive/Hold/Passive), Carrier fighter tethers, shield impact events, and C&C defeat', () => {

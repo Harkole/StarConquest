@@ -8,6 +8,7 @@ export type CombatShipClassId =
   | 'dreadnought';
 
 export const CNC_EMERGENCY_HARVESTER_REBUILD_SECONDS = 25;
+export const FLEET_SCUTTLE_SALVAGE_RATE = 0.5;
 
 export type ShipClassId = CombatShipClassId | 'harvester';
 

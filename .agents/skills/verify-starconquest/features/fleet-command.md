@@ -14,7 +14,7 @@ Fleet Command lets a player create a fleet with a 3D rally point, configure desi
 
 - Click `+ New` (`[data-action="create-fleet"]`) in the **Fleets** section of `.hud-left-outliner` inside `#hud-root`, then left-click open 3D space on `#app-canvas`.
 - Click any fleet row (`Fleet #1`) or click any combat ship in 3D space to select the entire fleet; `.hud-bottom-inspector` switches to a strictly Fleet-only contextual view (`[data-inspector-kind="fleet"]`, omitting the Orbital Ring Builder) with stacked two-row hull cards (`[data-fleet-hull-card]`).
-- Use `−`/`+` steppers, `Focus`, `Resupply`, `Aggressive`/`Hold the Line`/`Passive`, `Patrol Route (2 Clicks)`, `Flee` (`[data-fleet-flee]`), `Split`, `Merge` (`[data-fleet-merge-open]` opening the target fleet picker modal showing 4 fleets without scrolling and scrolling for 5+), `Disband`, and `Close` in `.hud-bottom-inspector`, or click empty 3D space to collapse the inspector to a hint pill.
+- Use `−`/`+` steppers, `Focus`, `Resupply`, `Aggressive`/`Hold the Line`/`Passive`, `Patrol Route (2 Clicks)`, `Flee` (`[data-fleet-flee]`), `Split`, `Merge` (`[data-fleet-merge-open]` opening the target fleet picker modal showing 4 fleets without scrolling and scrolling for 5+), `Disband` (`[data-fleet-disband]`, disbanding immediately if empty or opening a confirmation modal when live ships exist to scuttle for 50% salvage & supply recovery), and `Close` in `.hud-bottom-inspector`, or click empty 3D space to collapse the inspector to a hint pill.
 
 ## Driving it with browser
 

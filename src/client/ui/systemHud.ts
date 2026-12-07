@@ -36,6 +36,7 @@ import type { SystemSceneManager } from '../renderer/systemSceneManager.ts';
 import {
   renderDeepSpaceInspectorHtml,
   renderEmptySelectionHintHtml,
+  renderFleetDisbandModalHtml,
   renderFleetInspectorHtml,
   renderFleetMergeModalHtml,
   resolveHudSelectionState,
@@ -581,10 +582,81 @@ export function mountSystemHud(
 
   let currentOverlayState: AppScreenState | null = null;
   let mergeModalSourceFleetId: string | null = null;
+  let disbandModalFleetId: string | null = null;
 
   function closeMergeModal(): void {
     mergeModalSourceFleetId = null;
     renderModalOverlay();
+  }
+
+  function closeDisbandModal(): void {
+    disbandModalFleetId = null;
+    renderModalOverlay();
+  }
+
+  function executeDisbandFleet(fId: string): void {
+    const res = simAdapter.submitPlayerCommand({
+      type: 'DISBAND_FLEET',
+      playerId,
+      fleetId: fId,
+    });
+    disbandModalFleetId = null;
+    if (res.ok) {
+      sceneManager.selectFleet(null);
+    }
+    statusBannerMessage = res.ok
+      ? 'Disbanded fleet, scuttled ships (50% salvage & supply reclaimed), and refunded queued orders.'
+      : `Cannot disband fleet: ${res.reason}`;
+    renderModalOverlay();
+    renderEconomyBar();
+    renderMainPanel();
+  }
+
+  function renderDisbandModal(): void {
+    syncSimRefs();
+    if (!disbandModalFleetId) {
+      regions.modalLayer.style.display = 'none';
+      regions.modalLayer.innerHTML = '';
+      return;
+    }
+    const fleet = sim
+      .getFleetsForPlayer(playerId)
+      .find((f) => f.id === disbandModalFleetId);
+    if (!fleet) {
+      disbandModalFleetId = null;
+      regions.modalLayer.style.display = 'none';
+      regions.modalLayer.innerHTML = '';
+      return;
+    }
+
+    regions.modalLayer.style.display = 'flex';
+    regions.modalLayer.innerHTML = renderFleetDisbandModalHtml({ sim, fleet });
+
+    regions.modalLayer
+      .querySelector<HTMLElement>('[data-fleet-disband-backdrop]')
+      ?.addEventListener('click', (e) => {
+        if (e.target === e.currentTarget) {
+          closeDisbandModal();
+        }
+      });
+
+    regions.modalLayer
+      .querySelectorAll<HTMLButtonElement>('[data-fleet-disband-close]')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          closeDisbandModal();
+        });
+      });
+
+    regions.modalLayer
+      .querySelectorAll<HTMLButtonElement>('[data-fleet-disband-confirm]')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const fId = btn.dataset.fleetDisbandConfirm;
+          if (!fId) return;
+          executeDisbandFleet(fId);
+        });
+      });
   }
 
   function renderMergeModal(): void {
@@ -655,6 +727,10 @@ export function mountSystemHud(
   function renderModalOverlay(): void {
     const state = currentOverlayState ?? options?.getAppState?.() ?? null;
     if (!state || (state.kind !== 'pause_menu' && state.kind !== 'match_outcome')) {
+      if (disbandModalFleetId !== null) {
+        renderDisbandModal();
+        return;
+      }
       if (mergeModalSourceFleetId !== null) {
         renderMergeModal();
         return;
@@ -738,6 +814,11 @@ export function mountSystemHud(
 
   const onWindowKeyDown = (e: KeyboardEvent): void => {
     if (e.key !== 'Escape' || e.defaultPrevented) {
+      return;
+    }
+    if (disbandModalFleetId !== null) {
+      e.preventDefault();
+      closeDisbandModal();
       return;
     }
     if (mergeModalSourceFleetId !== null) {
@@ -2090,21 +2171,20 @@ export function mountSystemHud(
         btn.addEventListener('click', () => {
           const fId = btn.dataset.fleetDisband;
           if (!fId) return;
-          const res = simAdapter.submitPlayerCommand({
-            type: 'DISBAND_FLEET',
-            playerId,
-            fleetId: fId,
-          });
-          if (res.ok) {
-            sceneManager.selectFleet(null);
+          const liveShips = sim.getShipsInFleet(fId);
+          if (liveShips.length > 0) {
+            mergeModalSourceFleetId = null;
+            disbandModalFleetId = fId;
+            renderModalOverlay();
+            return;
           }
-          statusBannerMessage = res.ok
-            ? 'Disbanded fleet and refunded queued replacements.'
-            : `Cannot disband fleet: ${res.reason}`;
-          renderEconomyBar();
-          renderMainPanel();
+          executeDisbandFleet(fId);
         });
       });
+
+    if (disbandModalFleetId !== null) {
+      renderModalOverlay();
+    }
 
     mainBodyEl
       .querySelector<HTMLButtonElement>('[data-action="clear-selection"]')

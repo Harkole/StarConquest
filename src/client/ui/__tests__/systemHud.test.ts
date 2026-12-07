@@ -420,6 +420,25 @@ class FakeHudElement {
         for (const _m of this.html.matchAll(regex)) {
           matches.push(new FakeHudElement());
         }
+      } else if (selector === '[data-fleet-disband]') {
+        const regex = /data-fleet-disband="([^"]+)"/g;
+        for (const m of this.html.matchAll(regex)) {
+          const el = new FakeHudElement();
+          el.dataset.fleetDisband = m[1]!;
+          matches.push(el);
+        }
+      } else if (selector === '[data-fleet-disband-confirm]') {
+        const regex = /data-fleet-disband-confirm="([^"]+)"/g;
+        for (const m of this.html.matchAll(regex)) {
+          const el = new FakeHudElement();
+          el.dataset.fleetDisbandConfirm = m[1]!;
+          matches.push(el);
+        }
+      } else if (selector === '[data-fleet-disband-close]') {
+        const regex = /data-fleet-disband-close/g;
+        for (const _m of this.html.matchAll(regex)) {
+          matches.push(new FakeHudElement());
+        }
       }
       this.interactiveBySelector.set(selector, matches);
     }
@@ -988,6 +1007,105 @@ describe('systemHud — battle simulator section visibility', () => {
       expect(modalLayer.style.display).toBe('none');
       expect(sim.getFleetsForPlayer('player_1')).toHaveLength(5);
       expect(sceneManager.getSelectedFleetId()).toBe(targetFleet.id);
+
+      hud.dispose();
+    });
+  });
+
+  it('disbands empty fleets immediately and shows a scuttle/salvage confirmation modal for fleets with live ships', () => {
+    runWithFakeDom(() => {
+      const adapter = new LocalSimAdapter('standard_tactical');
+      const sim = adapter.simulation;
+      const p1 = sim.getPlayerState('player_1');
+      p1.ore = 2000;
+      p1.crystal = 1000;
+
+      expect(
+        sim.submitCommand({
+          type: 'CREATE_FLEET',
+          playerId: 'player_1',
+          name: 'Empty Fleet',
+          rallySystemId: 'system_starter_1',
+          rallyPosition: { x: 100, z: 0 },
+          stance: 'aggressive',
+          autoResupply: false,
+        }).ok,
+      ).toBe(true);
+      expect(
+        sim.submitCommand({
+          type: 'CREATE_FLEET',
+          playerId: 'player_1',
+          name: 'Armed Fleet',
+          rallySystemId: 'system_starter_1',
+          rallyPosition: { x: 200, z: 0 },
+          stance: 'aggressive',
+          autoResupply: false,
+        }).ok,
+      ).toBe(true);
+
+      const emptyFleet = sim.getFleetsForPlayer('player_1')[0]!;
+      const armedFleet = sim.getFleetsForPlayer('player_1')[1]!;
+      // Build an Orbital Dockyard and produce 1 Destroyer for armedFleet
+      expect(
+        sim.submitCommand({
+          type: 'BUILD_ORBITAL_STRUCTURE',
+          playerId: 'player_1',
+          planetId: 'system_starter_1_homeworld',
+          slotIndex: 2,
+          structureId: 'orbital_dockyard',
+        }).ok,
+      ).toBe(true);
+      sim.stepTick(35);
+      expect(
+        sim.submitCommand({
+          type: 'UPDATE_FLEET_TEMPLATE',
+          playerId: 'player_1',
+          fleetId: armedFleet.id,
+          desiredCounts: { destroyer: 1 },
+        }).ok,
+      ).toBe(true);
+      sim.stepTick(0.5);
+      sim.stepTick(15);
+      expect(sim.getShipsInFleet(armedFleet.id)).toHaveLength(1);
+
+      const sceneManager = createFakeSceneManager(adapter);
+      const container = new FakeHudElement();
+      const hud = mountSystemHud(
+        container as unknown as HTMLElement,
+        sim.galaxy,
+        sceneManager,
+      );
+      const modalLayer = container.children.find(
+        (c) => c.className === 'hud-modal-layer',
+      )!;
+
+      // 1. Empty fleet disbands immediately with no modal
+      sceneManager.selectFleet(emptyFleet.id);
+      container.querySelector('[data-fleet-disband]')!.click();
+      expect(modalLayer.style.display).toBe('none');
+      expect(sim.getFleetsForPlayer('player_1')).toHaveLength(1);
+
+      // 2. Fleet with live ships opens confirmation modal
+      sceneManager.selectFleet(armedFleet.id);
+      container.querySelector('[data-fleet-disband]')!.click();
+      expect(modalLayer.style.display).toBe('flex');
+      expect(modalLayer.innerHTML).toContain('Scuttle &amp; Disband');
+      expect(modalLayer.innerHTML).toContain('50% salvage');
+
+      // Cancel keeps fleet & ship intact
+      modalLayer.querySelector('[data-fleet-disband-close]')!.click();
+      expect(modalLayer.style.display).toBe('none');
+      expect(sim.getFleetsForPlayer('player_1')).toHaveLength(1);
+      expect(sim.getShipsInFleet(armedFleet.id)).toHaveLength(1);
+
+      // Reopen & confirm scuttles ship and removes fleet
+      container.querySelector('[data-fleet-disband]')!.click();
+      modalLayer.querySelector('[data-fleet-disband-confirm]')!.click();
+      expect(modalLayer.style.display).toBe('none');
+      expect(sim.getFleetsForPlayer('player_1')).toHaveLength(0);
+      expect(
+        sim.getAllCombatShips().filter((s) => s.ownerId === 'player_1'),
+      ).toHaveLength(0);
 
       hud.dispose();
     });
