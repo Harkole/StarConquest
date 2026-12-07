@@ -162,7 +162,7 @@ export class SystemSceneManager {
 
     const slotIndex = Math.max(0, PLAYER_SLOT_IDS.indexOf(setup.localPlayerId));
     const starterSystemId = `system_starter_${slotIndex + 1}`;
-    this.loadSystem(starterSystemId);
+    this.loadSystem(starterSystemId, { forceReload: true });
     this.notifySelectionChanged();
     return setup;
   }
@@ -474,7 +474,10 @@ export class SystemSceneManager {
     return this.environmentHandle?.wormholes ?? [];
   }
 
-  public loadSystem(systemId: string): StarSystemNode {
+  public loadSystem(
+    systemId: string,
+    options?: { readonly forceReload?: boolean },
+  ): StarSystemNode {
     const targetSystem =
       systemId === BATTLE_SIMULATOR_SYSTEM_ID
         ? BATTLE_VOID_SYSTEM
@@ -486,45 +489,53 @@ export class SystemSceneManager {
       this.lastMatchSystemId = systemId;
     }
 
-    this.clearCurrentSystem();
-    this.activeSystem = targetSystem;
+    const isAlreadyLoaded =
+      !options?.forceReload &&
+      this.environmentHandle !== null &&
+      this.activeSystem.id === targetSystem.id;
 
-    const wormholesInSystem = this.galaxy.wormholes
-      .filter(
-        (wh) => wh.fromSystemId === targetSystem.id || wh.toSystemId === targetSystem.id,
-      )
-      .map((wh) => {
-        const isOutgoing = wh.fromSystemId === targetSystem.id;
-        return {
-          wormhole: wh,
-          localPosition: isOutgoing ? wh.fromPosition : wh.toPosition,
-          exitPosition: isOutgoing ? wh.toPosition : wh.fromPosition,
-          destinationSystemId: isOutgoing ? wh.toSystemId : wh.fromSystemId,
-        };
-      });
+    if (!isAlreadyLoaded) {
+      this.clearCurrentSystem();
+      this.activeSystem = targetSystem;
 
-    this.environmentHandle = createStarSystemEnvironment(
-      targetSystem,
-      wormholesInSystem,
-    );
-    const initialView = this.simAdapter.simulation.getPlayerSystemView(
-      this.simAdapter.localPlayerId,
-      targetSystem.id,
-    );
-    this.environmentHandle.syncBeltDepletion?.(initialView.miningBelts);
-    this.environmentHandle.syncFogCoverage?.(initialView.coverage);
-    this.scene.add(this.environmentHandle.rootGroup);
+      const wormholesInSystem = this.galaxy.wormholes
+        .filter(
+          (wh) => wh.fromSystemId === targetSystem.id || wh.toSystemId === targetSystem.id,
+        )
+        .map((wh) => {
+          const isOutgoing = wh.fromSystemId === targetSystem.id;
+          return {
+            wormhole: wh,
+            localPosition: isOutgoing ? wh.fromPosition : wh.toPosition,
+            exitPosition: isOutgoing ? wh.toPosition : wh.fromPosition,
+            destinationSystemId: isOutgoing ? wh.toSystemId : wh.fromSystemId,
+          };
+        });
 
-    const sunDir = this.environmentHandle.sunDirection;
-    this.planetHandles = targetSystem.planets.map((planet) => {
-      const handle = createLivingPlanetGroup(planet, sunDir);
-      const planetView = initialView.planets.find((p) => p.planet.id === planet.id);
-      handle.syncStructures(
-        planetView ?? this.simAdapter.simulation.getPlanetState(planet.id),
+      this.environmentHandle = createStarSystemEnvironment(
+        targetSystem,
+        wormholesInSystem,
       );
-      this.scene.add(handle.rootGroup);
-      return handle;
-    });
+      const initialView = this.simAdapter.simulation.getPlayerSystemView(
+        this.simAdapter.localPlayerId,
+        targetSystem.id,
+      );
+      this.environmentHandle.syncBeltDepletion?.(initialView.miningBelts);
+      this.environmentHandle.syncFogCoverage?.(initialView.coverage);
+      this.scene.add(this.environmentHandle.rootGroup);
+
+      const sunDir = this.environmentHandle.sunDirection;
+      const currentSimElapsed = this.simAdapter.simulation.elapsedSeconds;
+      this.planetHandles = targetSystem.planets.map((planet) => {
+        const handle = createLivingPlanetGroup(planet, sunDir, currentSimElapsed);
+        const planetView = initialView.planets.find((p) => p.planet.id === planet.id);
+        handle.syncStructures(
+          planetView ?? this.simAdapter.simulation.getPlanetState(planet.id),
+        );
+        this.scene.add(handle.rootGroup);
+        return handle;
+      });
+    }
 
     const primaryPlanet = targetSystem.planets[0];
     this.selectedDeepSpaceId = null;

@@ -75,9 +75,12 @@ function hashStringSeed(id: string): number {
   return ((hash >>> 0) % 10000) / 1000;
 }
 
+export const PLANET_SURFACE_ROTATION_SPEED_RAD_PER_SEC = 0.045;
+
 export function createLivingPlanetGroup(
   planet: PlanetNode,
   sunDirection: THREE.Vector3,
+  initialSimElapsedSeconds = 0,
 ): AnimatedPlanetHandle {
   const classConfig = PLANET_CLASSES[planet.planetClass];
   const radius = classConfig.radiusUnits;
@@ -139,6 +142,8 @@ export function createLivingPlanetGroup(
   disposables.push(surfaceMaterial);
 
   const surfaceMesh = new THREE.Mesh(surfaceGeometry, surfaceMaterial);
+  surfaceMesh.rotation.y =
+    initialSimElapsedSeconds * PLANET_SURFACE_ROTATION_SPEED_RAD_PER_SEC;
   bodyGroup.add(surfaceMesh);
 
   // 2. Drifting Cloud Layer Sphere (Terran & Super-Earth worlds)
@@ -199,6 +204,8 @@ export function createLivingPlanetGroup(
 
   // 4. Orbital Ring Track & Dynamic Slot Stations (6, 8, 10, or 12 slots)
   const orbitalGroup = new THREE.Group();
+  orbitalGroup.rotation.y =
+    initialSimElapsedSeconds * ORBITAL_RING_ROTATION_SPEED_RAD_PER_SEC;
   rootGroup.add(orbitalGroup);
 
   const stationDynamicGroup = new THREE.Group();
@@ -417,14 +424,15 @@ export function createLivingPlanetGroup(
     },
     update(
       elapsedSeconds: number,
-      deltaSeconds: number,
+      _deltaSeconds: number,
       simElapsedSeconds = elapsedSeconds,
     ): void {
       for (const uniform of timeUniforms) {
         uniform.value = elapsedSeconds;
       }
-      // Slow planetary axial rotation + deterministic orbital ring rotation synced with simulation
-      surfaceMesh.rotation.y += deltaSeconds * 0.045;
+      // Deterministic planetary axial rotation + orbital ring rotation synced with simulation
+      surfaceMesh.rotation.y =
+        simElapsedSeconds * PLANET_SURFACE_ROTATION_SPEED_RAD_PER_SEC;
       orbitalGroup.rotation.y =
         simElapsedSeconds * ORBITAL_RING_ROTATION_SPEED_RAD_PER_SEC;
 
