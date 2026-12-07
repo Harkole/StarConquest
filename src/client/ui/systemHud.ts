@@ -37,6 +37,7 @@ import {
   renderDeepSpaceInspectorHtml,
   renderEmptySelectionHintHtml,
   renderFleetInspectorHtml,
+  renderFleetMergeModalHtml,
   resolveHudSelectionState,
 } from './contextualInspectorView.ts';
 import {
@@ -579,10 +580,85 @@ export function mountSystemHud(
   }
 
   let currentOverlayState: AppScreenState | null = null;
+  let mergeModalSourceFleetId: string | null = null;
+
+  function closeMergeModal(): void {
+    mergeModalSourceFleetId = null;
+    renderModalOverlay();
+  }
+
+  function renderMergeModal(): void {
+    syncSimRefs();
+    if (!mergeModalSourceFleetId) {
+      regions.modalLayer.style.display = 'none';
+      regions.modalLayer.innerHTML = '';
+      return;
+    }
+    const allPlayerFleets = sim.getFleetsForPlayer(playerId);
+    const sourceFleet = allPlayerFleets.find((f) => f.id === mergeModalSourceFleetId);
+    const targetFleets = allPlayerFleets.filter((f) => f.id !== mergeModalSourceFleetId);
+    if (!sourceFleet || targetFleets.length === 0) {
+      mergeModalSourceFleetId = null;
+      regions.modalLayer.style.display = 'none';
+      regions.modalLayer.innerHTML = '';
+      return;
+    }
+
+    regions.modalLayer.style.display = 'flex';
+    regions.modalLayer.innerHTML = renderFleetMergeModalHtml({
+      sim,
+      sourceFleet,
+      targetFleets,
+    });
+
+    regions.modalLayer
+      .querySelector<HTMLElement>('[data-fleet-merge-backdrop]')
+      ?.addEventListener('click', (e) => {
+        if (e.target === e.currentTarget) {
+          closeMergeModal();
+        }
+      });
+
+    regions.modalLayer
+      .querySelectorAll<HTMLButtonElement>('[data-fleet-merge-close]')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          closeMergeModal();
+        });
+      });
+
+    regions.modalLayer
+      .querySelectorAll<HTMLButtonElement>('[data-fleet-merge-src]')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const src = btn.dataset.fleetMergeSrc;
+          const dst = btn.dataset.fleetMergeDst;
+          if (!src || !dst) return;
+          const res = simAdapter.submitPlayerCommand({
+            type: 'MERGE_FLEETS',
+            playerId,
+            sourceFleetId: src,
+            targetFleetId: dst,
+          });
+          closeMergeModal();
+          if (res.ok) {
+            sceneManager.selectFleet(dst);
+          }
+          statusBannerMessage = res.ok
+            ? 'Merged fleets.'
+            : `Cannot merge fleets: ${res.reason}`;
+          renderMainPanel();
+        });
+      });
+  }
 
   function renderModalOverlay(): void {
     const state = currentOverlayState ?? options?.getAppState?.() ?? null;
     if (!state || (state.kind !== 'pause_menu' && state.kind !== 'match_outcome')) {
+      if (mergeModalSourceFleetId !== null) {
+        renderMergeModal();
+        return;
+      }
       regions.modalLayer.style.display = 'none';
       regions.modalLayer.innerHTML = '';
       return;
@@ -662,6 +738,11 @@ export function mountSystemHud(
 
   const onWindowKeyDown = (e: KeyboardEvent): void => {
     if (e.key !== 'Escape' || e.defaultPrevented) {
+      return;
+    }
+    if (mergeModalSourceFleetId !== null) {
+      e.preventDefault();
+      closeMergeModal();
       return;
     }
     if (
@@ -1989,27 +2070,19 @@ export function mountSystemHud(
       });
 
     mainBodyEl
-      .querySelectorAll<HTMLButtonElement>('[data-fleet-merge-src]')
+      .querySelectorAll<HTMLButtonElement>('[data-fleet-merge-open]')
       .forEach((btn) => {
         btn.addEventListener('click', () => {
-          const src = btn.dataset.fleetMergeSrc;
-          const dst = btn.dataset.fleetMergeDst;
-          if (!src || !dst) return;
-          const res = simAdapter.submitPlayerCommand({
-            type: 'MERGE_FLEETS',
-            playerId,
-            sourceFleetId: src,
-            targetFleetId: dst,
-          });
-          if (res.ok) {
-            sceneManager.selectFleet(dst);
-          }
-          statusBannerMessage = res.ok
-            ? 'Merged fleets.'
-            : `Cannot merge fleets: ${res.reason}`;
-          renderMainPanel();
+          const src = btn.dataset.fleetMergeOpen;
+          if (!src) return;
+          mergeModalSourceFleetId = src;
+          renderModalOverlay();
         });
       });
+
+    if (mergeModalSourceFleetId !== null) {
+      renderModalOverlay();
+    }
 
     mainBodyEl
       .querySelectorAll<HTMLButtonElement>('[data-fleet-disband]')

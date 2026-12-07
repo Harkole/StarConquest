@@ -2698,7 +2698,8 @@ export class GameSimulation implements SimulationView {
         toMove.push(...ofClass.slice(0, excess));
       }
     }
-    if (toMove.length === 0) {
+    const isExcessSplit = toMove.length > 0;
+    if (!isExcessSplit) {
       const half = Math.floor(members.length / 2);
       toMove.push(...members.slice(0, half));
     }
@@ -2731,6 +2732,16 @@ export class GameSimulation implements SimulationView {
       if (ship.shipClassId !== 'fighter') {
         newFleet.desiredCounts[ship.shipClassId] += 1;
         newFleet.initialBuiltCounts[ship.shipClassId] += 1;
+        if (!isExcessSplit) {
+          source.desiredCounts[ship.shipClassId] = Math.max(
+            0,
+            source.desiredCounts[ship.shipClassId] - 1,
+          );
+          source.initialBuiltCounts[ship.shipClassId] = Math.max(
+            0,
+            source.initialBuiltCounts[ship.shipClassId] - 1,
+          );
+        }
       }
       ship.patrolWaypoints = [];
       ship.targetSystemId = newFleet.rallySystemId;

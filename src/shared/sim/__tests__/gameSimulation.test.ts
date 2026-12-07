@@ -1238,6 +1238,11 @@ describe('GameSimulation — Orbital Ring Builder, Economy & Harvesters', () => 
     expect(sim.getShipsInFleet(fleet.id)).toHaveLength(3);
 
     // 6. Test Split Fleet & Merge Fleets
+    const preSplitDesiredTotal =
+      fleet.desiredCounts.destroyer +
+      fleet.desiredCounts.cruiser +
+      fleet.desiredCounts.carrier +
+      fleet.desiredCounts.dreadnought;
     expect(
       sim.submitCommand({
         type: 'SPLIT_FLEET',
@@ -1251,6 +1256,27 @@ describe('GameSimulation — Orbital Ring Builder, Economy & Harvesters', () => 
     const bravo = allFleets.find((f) => f.name === 'Bravo Detachment')!;
     expect(sim.getShipsInFleet(bravo.id).length).toBeGreaterThan(0);
 
+    // Splitting must decrement source desiredCounts so total requested ships stay conserved
+    // and Dockyards do NOT immediately auto-replenish the split-off ships!
+    const postSplitDesiredTotal =
+      fleet.desiredCounts.destroyer +
+      fleet.desiredCounts.cruiser +
+      fleet.desiredCounts.carrier +
+      fleet.desiredCounts.dreadnought +
+      bravo.desiredCounts.destroyer +
+      bravo.desiredCounts.cruiser +
+      bravo.desiredCounts.carrier +
+      bravo.desiredCounts.dreadnought;
+    expect(postSplitDesiredTotal).toBe(preSplitDesiredTotal);
+    expect(fleet.desiredCounts.destroyer + fleet.desiredCounts.cruiser).toBe(
+      sim.getShipsInFleet(fleet.id).length,
+    );
+    expect(bravo.desiredCounts.destroyer + bravo.desiredCounts.cruiser).toBe(
+      sim.getShipsInFleet(bravo.id).length,
+    );
+    sim.stepTick(0.5);
+    expect(dockyard.productionQueue).toHaveLength(0);
+
     expect(
       sim.submitCommand({
         type: 'MERGE_FLEETS',
@@ -1261,6 +1287,9 @@ describe('GameSimulation — Orbital Ring Builder, Economy & Harvesters', () => 
     ).toBe(true);
     expect(sim.getFleetsForPlayer('player_1')).toHaveLength(1);
     expect(sim.getShipsInFleet(fleet.id)).toHaveLength(3);
+    expect(fleet.desiredCounts.destroyer + fleet.desiredCounts.cruiser).toBe(
+      preSplitDesiredTotal,
+    );
 
     // 7. Test Orbital Dockyard Fleet Building toggle (defaults to enabled; disabling pauses fleet queueing)
     expect(dockyard.fleetProductionEnabled).toBe(true);
