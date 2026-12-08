@@ -7,6 +7,7 @@ import {
   dismissTutorial,
   evaluateTutorialProgress,
   getCurrentTutorialStep,
+  getTutorialStepInstruction,
   skipCurrentTutorialStep,
   type TutorialHighlightTarget,
   type TutorialProgressState,
@@ -30,6 +31,10 @@ function resolveHighlightSelector(target: TutorialHighlightTarget): string | nul
       return `[data-toggle-section="${target.sectionId}"]`;
     case 'build-struct':
       return `[data-build-struct="${target.structureId}"]`;
+    case 'construction-timer':
+      return '[data-hud-field="struct-status"]';
+    case 'select-fleet':
+      return `[data-select-fleet="${target.fleetId}"]`;
     case 'action':
       return `[data-action="${target.action}"]`;
     case 'fleet-inc':
@@ -54,6 +59,8 @@ export class TutorialController {
 
   private state: TutorialProgressState;
   private lastRenderSig = '';
+  private lastSim: SimulationView | null = null;
+  private lastPlayerId: PlayerSlotId = 'player_1';
 
   constructor(options: TutorialControllerOptions) {
     this.hudRoot = options.hudRoot;
@@ -79,6 +86,8 @@ export class TutorialController {
   public resetForMatch(presetId: MatchPresetId): void {
     this.state = createInitialTutorialState(presetId);
     this.lastRenderSig = '';
+    this.lastSim = null;
+    this.lastPlayerId = 'player_1';
     if (this.state.status === 'inactive') {
       this.clearHighlights();
     }
@@ -90,6 +99,8 @@ export class TutorialController {
     playerId: PlayerSlotId,
     uiContext: TutorialUiContext,
   ): void {
+    this.lastSim = sim;
+    this.lastPlayerId = playerId;
     this.state = evaluateTutorialProgress(this.state, sim, playerId);
     const nextSig = this.computeRenderSig();
     if (nextSig !== this.lastRenderSig) {
@@ -103,24 +114,34 @@ export class TutorialController {
     playerId: PlayerSlotId,
     uiContext: TutorialUiContext,
   ): void {
-    this.clearHighlights();
     if (this.state.status !== 'active') {
+      this.clearHighlights();
       return;
     }
     const step = getCurrentTutorialStep(this.state);
     if (!step) {
+      this.clearHighlights();
       return;
     }
     const target = step.resolveHighlight(sim, playerId, uiContext);
     const selector = resolveHighlightSelector(target);
-    if (!selector) {
-      return;
-    }
+    const nextHighlighted = new Set<HTMLElement>(
+      selector ? this.hudRoot.querySelectorAll<HTMLElement>(selector) : [],
+    );
+
     this.hudRoot
-      .querySelectorAll<HTMLElement>(selector)
+      .querySelectorAll<HTMLElement>('.tutorial-highlight')
       .forEach((el) => {
-        el.classList.add('tutorial-highlight');
+        if (!nextHighlighted.has(el)) {
+          el.classList.remove('tutorial-highlight');
+        }
       });
+
+    nextHighlighted.forEach((el) => {
+      if (!el.classList.contains('tutorial-highlight')) {
+        el.classList.add('tutorial-highlight');
+      }
+    });
   }
 
   public dispose(): void {
@@ -136,8 +157,16 @@ export class TutorialController {
       });
   }
 
+  private resolveActiveInstruction(): string {
+    const step = getCurrentTutorialStep(this.state);
+    if (!step) {
+      return '';
+    }
+    return getTutorialStepInstruction(step, this.lastSim, this.lastPlayerId);
+  }
+
   private computeRenderSig(): string {
-    return `${this.state.status}:${this.state.currentStepIndex}:${this.state.completedStepIds.join(',')}`;
+    return `${this.state.status}:${this.state.currentStepIndex}:${this.state.completedStepIds.join(',')}:${this.resolveActiveInstruction()}`;
   }
 
   private renderCoach(): void {
@@ -193,6 +222,12 @@ export class TutorialController {
       return;
     }
 
+    const instruction = getTutorialStepInstruction(
+      step,
+      this.lastSim,
+      this.lastPlayerId,
+    );
+
     this.coachEl.style.display = 'flex';
     this.coachEl.innerHTML = `
       <div class="tutorial-coach-header">
@@ -200,7 +235,7 @@ export class TutorialController {
         <span class="tutorial-coach-progress">Step ${step.order} / ${TUTORIAL_STEPS.length}</span>
       </div>
       <div class="tutorial-coach-title">${step.title}</div>
-      <div class="tutorial-coach-instruction">${step.instruction}</div>
+      <div class="tutorial-coach-instruction">${instruction}</div>
       <div class="tutorial-coach-hint">${step.hint}</div>
       <div class="hud-btn-row" style="margin-top: 4px;">
         <button type="button" class="hud-btn" data-action="tutorial-skip">

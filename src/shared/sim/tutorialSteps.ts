@@ -23,6 +23,8 @@ export type TutorialHighlightTarget =
   | { readonly kind: 'slot'; readonly slotIndex: number }
   | { readonly kind: 'section'; readonly sectionId: 'orbital_ring' }
   | { readonly kind: 'build-struct'; readonly structureId: OrbitalStructureId }
+  | { readonly kind: 'construction-timer' }
+  | { readonly kind: 'select-fleet'; readonly fleetId: string }
   | { readonly kind: 'action'; readonly action: 'create-fleet' | 'spawn-harvester' }
   | { readonly kind: 'fleet-inc'; readonly hull: FleetHullClassId }
   | { readonly kind: 'speed'; readonly speed: 4 }
@@ -32,7 +34,10 @@ export type TutorialHighlightTarget =
 export interface TutorialUiContext {
   readonly homePlanetId: string;
   readonly homeSystemId: string;
+  readonly activeSystemId?: string;
   readonly selectedPlanetId: string;
+  readonly selectedSlotIndex?: number;
+  readonly selectedFleetId?: string | null;
   readonly selectedSlotOccupied: boolean;
   readonly selectedSlotCanQueueHarvester?: boolean;
   readonly firstEmptySlotIndex: number | null;
@@ -44,6 +49,10 @@ export interface TutorialStepDefinition {
   readonly order: number;
   readonly title: string;
   readonly instruction: string;
+  readonly resolveInstruction?: (
+    sim: SimulationView,
+    playerId: PlayerSlotId,
+  ) => string;
   readonly hint: string;
   readonly isComplete: (sim: SimulationView, playerId: PlayerSlotId) => boolean;
   readonly resolveHighlight: (
@@ -102,10 +111,92 @@ function findPlayerHomeSystemId(
   return 'system_starter_1';
 }
 
+interface InProgressOrbitalStructure {
+  readonly systemId: string;
+  readonly planetId: string;
+  readonly primarySlotIndex: number;
+  readonly occupiedSlots: readonly number[];
+}
+
+function findInProgressStructure(
+  sim: SimulationView,
+  playerId: PlayerSlotId,
+  structureId: OrbitalStructureId,
+  preferredPlanetId?: string,
+  fallbackPlanetId?: string,
+): InProgressOrbitalStructure | null {
+  let fallbackMatch: InProgressOrbitalStructure | null = null;
+  let homeMatch: InProgressOrbitalStructure | null = null;
+
+  for (const system of sim.galaxy.systems) {
+    for (const planet of sim.getPlanetsInSystem(system.id)) {
+      const match = planet.structures.find(
+        (s) =>
+          s.ownerId === playerId &&
+          s.structureId === structureId &&
+          !s.isComplete,
+      );
+      if (!match) {
+        continue;
+      }
+      const primarySlotIndex =
+        match.occupiedSlots.length > 0 ? Math.min(...match.occupiedSlots) : 0;
+      const entry: InProgressOrbitalStructure = {
+        systemId: system.id,
+        planetId: planet.planet.id,
+        primarySlotIndex,
+        occupiedSlots: match.occupiedSlots,
+      };
+      if (preferredPlanetId && planet.planet.id === preferredPlanetId) {
+        return entry;
+      }
+      if (fallbackPlanetId && planet.planet.id === fallbackPlanetId && !homeMatch) {
+        homeMatch = entry;
+      }
+      if (!fallbackMatch) {
+        fallbackMatch = entry;
+      }
+    }
+  }
+
+  return homeMatch ?? fallbackMatch;
+}
+
 function resolveOrbitalBuildHighlight(
+  sim: SimulationView,
+  playerId: PlayerSlotId,
   ui: TutorialUiContext,
   structureId: OrbitalStructureId,
 ): TutorialHighlightTarget {
+  const inProgress = findInProgressStructure(
+    sim,
+    playerId,
+    structureId,
+    ui.selectedPlanetId || undefined,
+    ui.homePlanetId,
+  );
+  if (inProgress) {
+    if (ui.activeSystemId && ui.activeSystemId !== inProgress.systemId) {
+      return { kind: 'system-nav', systemId: inProgress.systemId };
+    }
+    if (ui.selectedPlanetId !== inProgress.planetId) {
+      return { kind: 'planet', planetId: inProgress.planetId };
+    }
+    if (ui.isOrbitalRingCollapsed) {
+      return { kind: 'section', sectionId: 'orbital_ring' };
+    }
+    if (
+      ui.selectedSlotIndex !== undefined &&
+      inProgress.occupiedSlots.includes(ui.selectedSlotIndex)
+    ) {
+      return { kind: 'construction-timer' };
+    }
+    return { kind: 'slot', slotIndex: inProgress.primarySlotIndex };
+  }
+
+  if (ui.activeSystemId && ui.activeSystemId !== ui.homeSystemId) {
+    return { kind: 'system-nav', systemId: ui.homeSystemId };
+  }
   if (ui.selectedPlanetId !== ui.homePlanetId) {
     return { kind: 'planet', planetId: ui.homePlanetId };
   }
@@ -121,10 +212,19 @@ function resolveOrbitalBuildHighlight(
 function resolveFleetTemplateHighlight(
   sim: SimulationView,
   playerId: PlayerSlotId,
+  ui: TutorialUiContext,
   hull: FleetHullClassId,
 ): TutorialHighlightTarget {
-  if (sim.getFleetsForPlayer(playerId).length === 0) {
+  const fleets = sim.getFleetsForPlayer(playerId);
+  if (fleets.length === 0) {
     return { kind: 'action', action: 'create-fleet' };
+  }
+  if (
+    ui.selectedFleetId !== undefined &&
+    (ui.selectedFleetId === null ||
+      !fleets.some((f) => f.id === ui.selectedFleetId))
+  ) {
+    return { kind: 'select-fleet', fleetId: fleets[0]!.id };
   }
   return { kind: 'fleet-inc', hull };
 }
@@ -163,11 +263,15 @@ export const TUTORIAL_STEPS: readonly TutorialStepDefinition[] = [
     title: 'Build an Orbital Refinery',
     instruction:
       'Select an empty orbital slot around your Homeworld and construct a Refinery to boost Ore and Crystal income.',
+    resolveInstruction: (sim, playerId) =>
+      findInProgressStructure(sim, playerId, 'refinery')
+        ? 'Your Orbital Refinery is under construction — wait for the highlighted timer to finish (use 4x speed to accelerate).'
+        : 'Select an empty orbital slot around your Homeworld and construct a Refinery to boost Ore and Crystal income.',
     hint: 'Each Refinery spawns 1 free Harvester and adds unloading docks. Harvesters are the lifeblood of your economy.',
     isComplete: (sim, playerId) =>
       hasCompletedStructure(sim, playerId, 'refinery'),
-    resolveHighlight: (_sim, _playerId, ui) =>
-      resolveOrbitalBuildHighlight(ui, 'refinery'),
+    resolveHighlight: (sim, playerId, ui) =>
+      resolveOrbitalBuildHighlight(sim, playerId, ui, 'refinery'),
   },
   {
     id: 'queue_harvester',
@@ -179,6 +283,9 @@ export const TUTORIAL_STEPS: readonly TutorialStepDefinition[] = [
     isComplete: (sim, playerId) =>
       hasExtraHarvesterOrQueued(sim, playerId),
     resolveHighlight: (_sim, _playerId, ui) => {
+      if (ui.activeSystemId && ui.activeSystemId !== ui.homeSystemId) {
+        return { kind: 'system-nav', systemId: ui.homeSystemId };
+      }
       if (ui.selectedPlanetId !== ui.homePlanetId) {
         return { kind: 'planet', planetId: ui.homePlanetId };
       }
@@ -197,11 +304,15 @@ export const TUTORIAL_STEPS: readonly TutorialStepDefinition[] = [
     title: 'Build an Orbital Dockyard',
     instruction:
       'Select an empty orbital slot on your Homeworld and construct an Orbital Dockyard (2 slots) to produce warships.',
+    resolveInstruction: (sim, playerId) =>
+      findInProgressStructure(sim, playerId, 'orbital_dockyard')
+        ? 'Your Orbital Dockyard is under construction — wait for the highlighted timer to finish (use 4x speed to accelerate).'
+        : 'Select an empty orbital slot on your Homeworld and construct an Orbital Dockyard (2 slots) to produce warships.',
     hint: 'Dockyards automatically build ships for your Fleet Templates.',
     isComplete: (sim, playerId) =>
       hasCompletedStructure(sim, playerId, 'orbital_dockyard'),
-    resolveHighlight: (_sim, _playerId, ui) =>
-      resolveOrbitalBuildHighlight(ui, 'orbital_dockyard'),
+    resolveHighlight: (sim, playerId, ui) =>
+      resolveOrbitalBuildHighlight(sim, playerId, ui, 'orbital_dockyard'),
   },
   {
     id: 'create_fleet',
@@ -212,8 +323,8 @@ export const TUTORIAL_STEPS: readonly TutorialStepDefinition[] = [
     hint: 'Destroyers are fast, hull-only raiders that cost mostly Ore and form your initial vanguard.',
     isComplete: (sim, playerId) =>
       sim.getFleetsForPlayer(playerId).some((f) => f.desiredCounts.destroyer >= 3),
-    resolveHighlight: (sim, playerId) =>
-      resolveFleetTemplateHighlight(sim, playerId, 'destroyer'),
+    resolveHighlight: (sim, playerId, ui) =>
+      resolveFleetTemplateHighlight(sim, playerId, ui, 'destroyer'),
   },
   {
     id: 'tech_and_cruisers',
@@ -221,15 +332,29 @@ export const TUTORIAL_STEPS: readonly TutorialStepDefinition[] = [
     title: 'Unlock & Queue Cruisers',
     instruction:
       'Build a Tech Module in orbit around your Homeworld, then add at least 2 Cruisers to your fleet template.',
+    resolveInstruction: (sim, playerId) => {
+      if (sim.getPlayerTechModuleCount(playerId) >= 1) {
+        return 'Your Tech Module is ready! Select your fleet and add at least 2 Cruisers to your fleet template.';
+      }
+      if (findInProgressStructure(sim, playerId, 'tech_module')) {
+        const hasCruiserTarget = sim
+          .getFleetsForPlayer(playerId)
+          .some((f) => f.desiredCounts.cruiser >= 2);
+        return hasCruiserTarget
+          ? 'Your Tech Module is under construction — wait for the highlighted timer to finish to unlock Cruisers.'
+          : 'Your Tech Module is under construction — wait for the highlighted timer to finish, then add at least 2 Cruisers to your fleet template.';
+      }
+      return 'Build a Tech Module in orbit around your Homeworld, then add at least 2 Cruisers to your fleet template.';
+    },
     hint: 'Cruisers require Crystals and carry Shields and Point Defence that shred enemy Fighters and Destroyers.',
     isComplete: (sim, playerId) =>
       sim.getPlayerTechModuleCount(playerId) >= 1 &&
       sim.getFleetsForPlayer(playerId).some((f) => f.desiredCounts.cruiser >= 2),
     resolveHighlight: (sim, playerId, ui) => {
       if (sim.getPlayerTechModuleCount(playerId) < 1) {
-        return resolveOrbitalBuildHighlight(ui, 'tech_module');
+        return resolveOrbitalBuildHighlight(sim, playerId, ui, 'tech_module');
       }
-      return resolveFleetTemplateHighlight(sim, playerId, 'cruiser');
+      return resolveFleetTemplateHighlight(sim, playerId, ui, 'cruiser');
     },
   },
   {
@@ -307,6 +432,17 @@ export function getCurrentTutorialStep(
     return null;
   }
   return TUTORIAL_STEPS[state.currentStepIndex] ?? null;
+}
+
+export function getTutorialStepInstruction(
+  step: TutorialStepDefinition,
+  sim: SimulationView | null,
+  playerId: PlayerSlotId,
+): string {
+  if (!sim || !step.resolveInstruction) {
+    return step.instruction;
+  }
+  return step.resolveInstruction(sim, playerId);
 }
 
 export function evaluateTutorialProgress(

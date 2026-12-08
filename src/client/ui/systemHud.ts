@@ -1020,7 +1020,14 @@ export function mountSystemHud(
       }
     }
 
-    const selectedPlanetId = sceneManager.getSelectedPlanetId();
+    const selection = resolveHudSelectionState({
+      selectedFleetId: sceneManager.getSelectedFleetId(),
+      selectedHarvesterId: sceneManager.getSelectedHarvesterId(),
+      selectedDeepSpaceId: sceneManager.getSelectedDeepSpaceId?.() ?? null,
+      selectedPlanetId: sceneManager.getSelectedPlanetId(),
+    });
+    const selectedPlanetId = selection.kind === 'planet' ? selection.planetId : null;
+    const selectedFleetId = selection.kind === 'fleet' ? selection.fleetId : null;
     const selectedPlanetState = selectedPlanetId
       ? sim.getPlanetState(selectedPlanetId)
       : undefined;
@@ -1047,7 +1054,10 @@ export function mountSystemHud(
     return {
       homePlanetId,
       homeSystemId,
+      activeSystemId: sceneManager.getActiveSystem().id,
       selectedPlanetId: selectedPlanetId ?? '',
+      selectedSlotIndex,
+      selectedFleetId,
       selectedSlotOccupied,
       selectedSlotCanQueueHarvester,
       firstEmptySlotIndex,
@@ -2206,11 +2216,7 @@ export function mountSystemHud(
         });
       });
 
-    tutorialController.applyCurrentHighlight(
-      sim,
-      playerId,
-      buildTutorialUiContext(),
-    );
+    tutorialController.sync(sim, playerId, buildTutorialUiContext());
   }
 
   sceneManager.onSelectionChange(() => {

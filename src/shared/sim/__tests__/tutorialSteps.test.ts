@@ -6,6 +6,7 @@ import {
   dismissTutorial,
   evaluateTutorialProgress,
   getCurrentTutorialStep,
+  getTutorialStepInstruction,
   skipCurrentTutorialStep,
   type TutorialUiContext,
 } from '../tutorialSteps.ts';
@@ -283,5 +284,232 @@ describe('Tutorial Step State Machine', () => {
       kind: 'build-struct',
       structureId: 'refinery',
     });
+  });
+
+  it('highlights the in-progress construction timer (or constructing slot/planet/system) instead of prompting to build again', () => {
+    const sim = new GameSimulation('tutorial');
+    const step1 = TUTORIAL_STEPS.find((s) => s.id === 'build_refinery')!;
+    const step3 = TUTORIAL_STEPS.find((s) => s.id === 'build_dockyard')!;
+    const step5 = TUTORIAL_STEPS.find((s) => s.id === 'tech_and_cruisers')!;
+
+    // Step 1: start constructing Refinery on slot 2
+    expect(
+      sim.submitCommand({
+        type: 'BUILD_ORBITAL_STRUCTURE',
+        playerId: 'player_1',
+        planetId: 'system_starter_1_homeworld',
+        slotIndex: 2,
+        structureId: 'refinery',
+      }).ok,
+    ).toBe(true);
+
+    // Selected slot IS the constructing Refinery -> flash construction timer
+    expect(
+      step1.resolveHighlight(
+        sim,
+        'player_1',
+        makeUiContext({
+          activeSystemId: 'system_starter_1',
+          selectedSlotIndex: 2,
+          selectedSlotOccupied: true,
+          firstEmptySlotIndex: 3,
+        }),
+      ),
+    ).toEqual({ kind: 'construction-timer' });
+
+    // Dynamic instruction says construction is in progress
+    expect(getTutorialStepInstruction(step1, sim, 'player_1')).toContain(
+      'under construction',
+    );
+
+    // Selected a different (empty) slot -> flash the constructing Refinery's slot pill (2), NOT empty slot (3) or build-struct
+    expect(
+      step1.resolveHighlight(
+        sim,
+        'player_1',
+        makeUiContext({
+          activeSystemId: 'system_starter_1',
+          selectedSlotIndex: 3,
+          selectedSlotOccupied: false,
+          firstEmptySlotIndex: 3,
+        }),
+      ),
+    ).toEqual({ kind: 'slot', slotIndex: 2 });
+
+    // Orbital ring collapsed -> highlight orbital_ring expand toggle
+    expect(
+      step1.resolveHighlight(
+        sim,
+        'player_1',
+        makeUiContext({
+          activeSystemId: 'system_starter_1',
+          selectedSlotIndex: 2,
+          isOrbitalRingCollapsed: true,
+        }),
+      ),
+    ).toEqual({ kind: 'section', sectionId: 'orbital_ring' });
+
+    // Viewing another planet in same system -> highlight Homeworld planet card
+    expect(
+      step1.resolveHighlight(
+        sim,
+        'player_1',
+        makeUiContext({
+          activeSystemId: 'system_starter_1',
+          selectedPlanetId: 'system_starter_1_planet_2',
+        }),
+      ),
+    ).toEqual({ kind: 'planet', planetId: 'system_starter_1_homeworld' });
+
+    // Viewing another star system -> highlight Home system nav button
+    expect(
+      step1.resolveHighlight(
+        sim,
+        'player_1',
+        makeUiContext({
+          activeSystemId: 'system_central_hub',
+          selectedPlanetId: 'system_central_hub_super_earth',
+        }),
+      ),
+    ).toEqual({ kind: 'system-nav', systemId: 'system_starter_1' });
+
+    // Cancelling construction reverts back to build-struct prompt and default instruction
+    const refinery = sim
+      .getPlanetState('system_starter_1_homeworld')
+      .structures.find((s) => s.structureId === 'refinery')!;
+    expect(
+      sim.submitCommand({
+        type: 'CANCEL_ORBITAL_STRUCTURE',
+        playerId: 'player_1',
+        structureId: refinery.id,
+      }).ok,
+    ).toBe(true);
+    expect(
+      step1.resolveHighlight(
+        sim,
+        'player_1',
+        makeUiContext({
+          activeSystemId: 'system_starter_1',
+          selectedSlotIndex: 2,
+          selectedSlotOccupied: false,
+          firstEmptySlotIndex: 2,
+        }),
+      ),
+    ).toEqual({ kind: 'build-struct', structureId: 'refinery' });
+    expect(getTutorialStepInstruction(step1, sim, 'player_1')).toBe(
+      step1.instruction,
+    );
+
+    // Step 3: 2-slot Orbital Dockyard under construction on slots 3-4
+    expect(
+      sim.submitCommand({
+        type: 'BUILD_ORBITAL_STRUCTURE',
+        playerId: 'player_1',
+        planetId: 'system_starter_1_homeworld',
+        slotIndex: 3,
+        structureId: 'orbital_dockyard',
+      }).ok,
+    ).toBe(true);
+    expect(
+      step3.resolveHighlight(
+        sim,
+        'player_1',
+        makeUiContext({
+          activeSystemId: 'system_starter_1',
+          selectedSlotIndex: 3,
+          selectedSlotOccupied: true,
+          firstEmptySlotIndex: 2,
+        }),
+      ),
+    ).toEqual({ kind: 'construction-timer' });
+    expect(
+      step3.resolveHighlight(
+        sim,
+        'player_1',
+        makeUiContext({
+          activeSystemId: 'system_starter_1',
+          selectedSlotIndex: 4,
+          selectedSlotOccupied: true,
+          firstEmptySlotIndex: 2,
+        }),
+      ),
+    ).toEqual({ kind: 'construction-timer' });
+    expect(
+      step3.resolveHighlight(
+        sim,
+        'player_1',
+        makeUiContext({
+          activeSystemId: 'system_starter_1',
+          selectedSlotIndex: 2,
+          selectedSlotOccupied: false,
+          firstEmptySlotIndex: 2,
+        }),
+      ),
+    ).toEqual({ kind: 'slot', slotIndex: 3 });
+    expect(getTutorialStepInstruction(step3, sim, 'player_1')).toContain(
+      'under construction',
+    );
+
+    // Step 5: Tech Module under construction on slot 5
+    const p1 = sim.getPlayerState('player_1');
+    p1.ore = 2000;
+    p1.crystal = 1500;
+    expect(
+      sim.submitCommand({
+        type: 'BUILD_ORBITAL_STRUCTURE',
+        playerId: 'player_1',
+        planetId: 'system_starter_1_homeworld',
+        slotIndex: 5,
+        structureId: 'tech_module',
+      }).ok,
+    ).toBe(true);
+    expect(
+      step5.resolveHighlight(
+        sim,
+        'player_1',
+        makeUiContext({
+          activeSystemId: 'system_starter_1',
+          selectedSlotIndex: 5,
+          selectedSlotOccupied: true,
+          firstEmptySlotIndex: 2,
+        }),
+      ),
+    ).toEqual({ kind: 'construction-timer' });
+    expect(getTutorialStepInstruction(step5, sim, 'player_1')).toContain(
+      'under construction',
+    );
+
+    // After Tech Module completes, Step 5 points to selecting fleet (if Homeworld is still selected) and then cruiser '+'
+    advanceSeconds(sim, 30);
+    expect(
+      sim.submitCommand({
+        type: 'CREATE_FLEET',
+        playerId: 'player_1',
+        rallySystemId: 'system_starter_1',
+        rallyPosition: { x: 250, z: 0 },
+      }).ok,
+    ).toBe(true);
+    const fleet = sim.getFleetsForPlayer('player_1')[0]!;
+    expect(
+      step5.resolveHighlight(
+        sim,
+        'player_1',
+        makeUiContext({
+          selectedFleetId: null,
+        }),
+      ),
+    ).toEqual({ kind: 'select-fleet', fleetId: fleet.id });
+    expect(
+      step5.resolveHighlight(
+        sim,
+        'player_1',
+        makeUiContext({
+          selectedFleetId: fleet.id,
+        }),
+      ),
+    ).toEqual({ kind: 'fleet-inc', hull: 'cruiser' });
+    expect(getTutorialStepInstruction(step5, sim, 'player_1')).toContain(
+      'Tech Module is ready',
+    );
   });
 });
