@@ -218,7 +218,7 @@ export function renderLeftOutlinerHtml(model: LeftOutlinerModel): string {
 
   const planetsHtml = model.planets
     .map(
-      (planet) => `<button class="hud-planet-card ${planet.isSelected ? 'selected' : ''}" data-planet-id="${planet.id}">
+      (planet) => `<button class="hud-planet-card ${planet.isSelected ? 'selected' : ''}" data-planet-id="${planet.id}" title="Click to select ${planet.name} • Double-click to focus camera">
         <div class="planet-card-title">${planet.name} <span class="hud-badge">${planet.badge}</span></div>
         <div class="planet-card-meta">${planet.meta}</div>
       </button>`,
@@ -236,7 +236,7 @@ export function renderLeftOutlinerHtml(model: LeftOutlinerModel): string {
 
   const fleetsHtml = model.fleets
     .map(
-      (f) => `<button class="hud-btn ${f.isSelected ? 'active' : ''}" data-select-fleet="${f.id}" title="Click to select and focus camera on ${f.name}">
+      (f) => `<button class="hud-btn ${f.isSelected ? 'active' : ''}" data-select-fleet="${f.id}" title="Click to select ${f.name} • Double-click to focus camera">
         <span class="outliner-btn-label">${f.name}</span>
         <span class="hud-badge">${f.liveCount}/${f.targetCount}${f.autoResupply ? ' ↻' : ''}</span>
       </button>`,

@@ -334,8 +334,16 @@ export function mountSystemHud(
   if (isBattleSimulator) {
     collapsedSections = { ...collapsedSections, battle_sim: false };
   }
-  let lastWormholeClick: { readonly id: string; readonly atMs: number } | null = null;
+  const OUTLINER_DOUBLE_CLICK_MS = 450;
+  const OUTLINER_ACTION_DEDUPE_MS = 300;
+  let lastOutlinerClick: {
+    readonly kind: 'planet' | 'fleet' | 'wormhole';
+    readonly id: string;
+    readonly atMs: number;
+  } | null = null;
   let lastWormholeTransitAtMs = 0;
+  let lastPlanetFocusAtMs = 0;
+  let lastFleetFocusAtMs = 0;
   const battleSimFriendly: Record<CombatShipClassId, number> = {
     fighter: 0,
     destroyer: 3,
@@ -812,8 +820,69 @@ export function mountSystemHud(
     renderModalOverlay();
   }
 
+  function isEditableKeyboardTarget(target: EventTarget | null): boolean {
+    if (!target || typeof target !== 'object') {
+      return false;
+    }
+    const el = target as { readonly tagName?: string; readonly isContentEditable?: boolean };
+    if (el.isContentEditable) {
+      return true;
+    }
+    const tag = el.tagName?.toUpperCase();
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  }
+
+  function focusCurrentSelection(): boolean {
+    const selection = resolveHudSelectionState({
+      selectedFleetId: sceneManager.getSelectedFleetId(),
+      selectedHarvesterId: sceneManager.getSelectedHarvesterId(),
+      selectedDeepSpaceId: sceneManager.getSelectedDeepSpaceId?.() ?? null,
+      selectedPlanetId: sceneManager.getSelectedPlanetId(),
+    });
+    switch (selection.kind) {
+      case 'planet':
+        sceneManager.focusPlanet(selection.planetId);
+        return true;
+      case 'fleet':
+        sceneManager.focusFleet(selection.fleetId);
+        return true;
+      case 'deep_space':
+        sceneManager.focusDeepSpaceStructure(selection.structureId);
+        return true;
+      case 'harvester':
+        sceneManager.selectAndPinHarvester(selection.harvesterId);
+        return true;
+      case 'none':
+        return false;
+    }
+  }
+
   const onWindowKeyDown = (e: KeyboardEvent): void => {
-    if (e.key !== 'Escape' || e.defaultPrevented) {
+    if (e.defaultPrevented) {
+      return;
+    }
+    if (
+      (e.key === 'f' || e.key === 'F') &&
+      !e.ctrlKey &&
+      !e.metaKey &&
+      !e.altKey &&
+      !isEditableKeyboardTarget(e.target)
+    ) {
+      if (disbandModalFleetId !== null || mergeModalSourceFleetId !== null) {
+        return;
+      }
+      const state = currentOverlayState ?? options?.getAppState?.() ?? null;
+      if (state && state.kind !== 'in_match') {
+        return;
+      }
+      if (focusCurrentSelection()) {
+        e.preventDefault?.();
+        renderHarvesterInspector();
+        renderMainPanel();
+      }
+      return;
+    }
+    if (e.key !== 'Escape') {
       return;
     }
     if (disbandModalFleetId !== null) {
@@ -1468,7 +1537,10 @@ export function mountSystemHud(
               ${renderSectionHeader(
                 'orbital_ring',
                 `Orbital Ring Builder — <strong>${selectedPlanetNode.name}</strong> (${totalSlots} Slots)`,
-                { titleLabel: 'Orbital Ring Builder panel' },
+                {
+                  titleLabel: 'Orbital Ring Builder panel',
+                  extraActionsHtml: `<button type="button" class="hud-btn" data-planet-focus="${selectedPlanetNode.id}" title="Focus camera on ${selectedPlanetNode.name} (F)">Focus</button>`,
+                },
               )}
               ${
                 collapsedSections.orbital_ring
@@ -1651,6 +1723,7 @@ export function mountSystemHud(
         btn.addEventListener('click', () => {
           const sysId = btn.dataset.systemId;
           if (sysId) {
+            lastOutlinerClick = null;
             statusBannerMessage = '';
             sceneManager.loadSystem(sysId);
             selectedSlotIndex = 0;
@@ -1660,28 +1733,62 @@ export function mountSystemHud(
         });
       });
 
+    const triggerPlanetFocus = (planetId: string): void => {
+      const now = Date.now();
+      if (now - lastPlanetFocusAtMs < OUTLINER_ACTION_DEDUPE_MS) {
+        return;
+      }
+      lastPlanetFocusAtMs = now;
+      lastOutlinerClick = null;
+      statusBannerMessage = '';
+      sceneManager.focusPlanet(planetId);
+      renderHarvesterInspector();
+      renderMainPanel();
+    };
+
     regions.leftOutliner
       .querySelectorAll<HTMLButtonElement>('[data-planet-id]')
       .forEach((btn) => {
         btn.addEventListener('click', () => {
           const planetId = btn.dataset.planetId;
-          if (planetId) {
-            statusBannerMessage = '';
-            sceneManager.focusPlanet(planetId);
+          if (!planetId) {
+            return;
+          }
+          const now = Date.now();
+          if (
+            lastOutlinerClick &&
+            lastOutlinerClick.kind === 'planet' &&
+            lastOutlinerClick.id === planetId &&
+            now - lastOutlinerClick.atMs <= OUTLINER_DOUBLE_CLICK_MS
+          ) {
+            triggerPlanetFocus(planetId);
+            return;
+          }
+          lastOutlinerClick = { kind: 'planet', id: planetId, atMs: now };
+          const isSwitchingPlanet = sceneManager.getSelectedPlanetId() !== planetId;
+          statusBannerMessage = '';
+          if (isSwitchingPlanet) {
             selectedSlotIndex = 0;
-            renderHarvesterInspector();
-            renderMainPanel();
+          }
+          sceneManager.selectPlanet(planetId);
+          renderHarvesterInspector();
+          renderMainPanel();
+        });
+        btn.addEventListener('dblclick', () => {
+          const planetId = btn.dataset.planetId;
+          if (planetId) {
+            triggerPlanetFocus(planetId);
           }
         });
       });
 
     const triggerWormholeTransit = (wormholeId: string): void => {
       const now = Date.now();
-      if (now - lastWormholeTransitAtMs < 300) {
+      if (now - lastWormholeTransitAtMs < OUTLINER_ACTION_DEDUPE_MS) {
         return;
       }
       lastWormholeTransitAtMs = now;
-      lastWormholeClick = null;
+      lastOutlinerClick = null;
       statusBannerMessage = '';
       if (sceneManager.transitCameraThroughWormhole(wormholeId)) {
         selectedSlotIndex = 0;
@@ -1701,14 +1808,15 @@ export function mountSystemHud(
           }
           const now = Date.now();
           if (
-            lastWormholeClick &&
-            lastWormholeClick.id === wormholeId &&
-            now - lastWormholeClick.atMs <= 450
+            lastOutlinerClick &&
+            lastOutlinerClick.kind === 'wormhole' &&
+            lastOutlinerClick.id === wormholeId &&
+            now - lastOutlinerClick.atMs <= OUTLINER_DOUBLE_CLICK_MS
           ) {
             triggerWormholeTransit(wormholeId);
             return;
           }
-          lastWormholeClick = { id: wormholeId, atMs: now };
+          lastOutlinerClick = { kind: 'wormhole', id: wormholeId, atMs: now };
           sceneManager.focusWormhole(wormholeId);
           renderHarvesterInspector();
           if (getCurrentMainPanelSignature() !== lastMainPanelSignature) {
@@ -2012,17 +2120,59 @@ export function mountSystemHud(
         renderMainPanel();
       });
 
+    const triggerFleetFocus = (fleetId: string): void => {
+      const now = Date.now();
+      if (now - lastFleetFocusAtMs < OUTLINER_ACTION_DEDUPE_MS) {
+        return;
+      }
+      lastFleetFocusAtMs = now;
+      lastOutlinerClick = null;
+      sceneManager.focusFleet(fleetId);
+      renderMainPanel();
+    };
+
     regions.leftOutliner
       .querySelectorAll<HTMLButtonElement>('[data-select-fleet]')
       .forEach((btn) => {
         btn.addEventListener('click', () => {
           const fId = btn.dataset.selectFleet ?? null;
-          if (fId) {
-            sceneManager.focusFleet(fId);
-          } else {
+          if (!fId) {
+            lastOutlinerClick = null;
             sceneManager.selectFleet(null);
+            renderMainPanel();
+            return;
           }
+          const now = Date.now();
+          if (
+            lastOutlinerClick &&
+            lastOutlinerClick.kind === 'fleet' &&
+            lastOutlinerClick.id === fId &&
+            now - lastOutlinerClick.atMs <= OUTLINER_DOUBLE_CLICK_MS
+          ) {
+            triggerFleetFocus(fId);
+            return;
+          }
+          lastOutlinerClick = { kind: 'fleet', id: fId, atMs: now };
+          sceneManager.selectFleet(fId);
           renderMainPanel();
+        });
+        btn.addEventListener('dblclick', () => {
+          const fId = btn.dataset.selectFleet;
+          if (fId) {
+            triggerFleetFocus(fId);
+          }
+        });
+      });
+
+    mainBodyEl
+      .querySelectorAll<HTMLButtonElement>('[data-planet-focus]')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const planetId = btn.dataset.planetFocus;
+          if (planetId) {
+            sceneManager.focusPlanet(planetId);
+            renderMainPanel();
+          }
         });
       });
 

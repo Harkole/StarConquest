@@ -8,12 +8,12 @@ Fleet Command lets a player create a fleet with a 3D rally point, configure desi
 - `fleet-template-build` increments desired hull counts (`destroyer`, `cruiser`, `carrier`, `dreadnought`) and triggers parallel dual-bay Dockyard construction smallest-first.
 - `fleet-rally-formup` flies every newly spawned ship to the green rally point (not an intermediate sibling position).
 - `fleet-stance-resupply` toggles `Aggressive` / `Hold the Line` / `Passive` stances and `Resupply: ON ↻` / `OFF`.
-- `fleet-focus-move` jumps camera to the fleet on tab or `Focus` click, moves the whole fleet on short right-click in open 3D space, and issues `ORDER_FLEET_ATTACK` when right-clicking a visible hostile ship or structure.
+- `fleet-focus-move` selects the fleet on single-click in the left outliner without moving the camera (or switching systems), jumps camera to the fleet on left-outliner double-click, `Focus` button click, or `F` hotkey, moves the whole fleet on short right-click in open 3D space, and issues `ORDER_FLEET_ATTACK` when right-clicking a visible hostile ship or structure.
 
 ## How to get to it (user POV)
 
 - Click `+ New` (`[data-action="create-fleet"]`) in the **Fleets** section of `.hud-left-outliner` inside `#hud-root`, then left-click open 3D space on `#app-canvas`.
-- Click any fleet row (`Fleet #1`) or click any combat ship in 3D space to select the entire fleet; `.hud-bottom-inspector` switches to a strictly Fleet-only contextual view (`[data-inspector-kind="fleet"]`, omitting the Orbital Ring Builder) with stacked two-row hull cards (`[data-fleet-hull-card]`).
+- Single-click any fleet row (`Fleet #1`) in `.hud-left-outliner` to select the fleet without moving the camera (double-click it, click `Focus`, or press `F` to focus the camera), or click any combat ship in 3D space to select and focus the entire fleet; `.hud-bottom-inspector` switches to a strictly Fleet-only contextual view (`[data-inspector-kind="fleet"]`, omitting the Orbital Ring Builder) with stacked two-row hull cards (`[data-fleet-hull-card]`).
 - Use `−`/`+` steppers, `Focus`, `Resupply`, `Aggressive`/`Hold the Line`/`Passive`, `Patrol Route (2 Clicks)`, `Flee` (`[data-fleet-flee]`), `Split`, `Merge` (`[data-fleet-merge-open]` opening the target fleet picker modal showing 4 fleets without scrolling and scrolling for 5+), `Disband` (`[data-fleet-disband]`, disbanding immediately if empty or opening a confirmation modal when live ships exist to scuttle for 50% salvage & supply recovery), and `Close` in `.hud-bottom-inspector`, or click empty 3D space to collapse the inspector to a hint pill.
 
 ## Driving it with browser
@@ -27,7 +27,7 @@ Preconditions:
 - **Configure template & verify dual-bay build.** Click `[data-select-fleet]` if not already selected, then click `[data-fleet-inc="destroyer"]` twice. Badge updates to `0/2 ↻`. Switch to `[data-speed="4"]` and wait `~4s`. Both Destroyers build in parallel in the Titan Dockyard's two dynamic slipways and launch; the fleet tab badge updates to `2/2 ↻`.
 - **Verify rally form-up.** Wait `~4s` at `4x` for both Destroyers to fly out. Confirm both ships converge near the green rally beacon in 3D space (not stuck near the dockyard/asteroid belt).
 - **Toggle stance & Resupply.** Click `[data-fleet-stance="hold_the_line"]` and `[data-fleet-resupply]`. `Hold the Line` becomes `active`, `Resupply` changes to `OFF`, and the `↻` symbol disappears from the fleet tab badge.
-- **Click-to-Focus & right-click Move.** Click `[data-action="overview"]` to pull the camera back, then click `[data-fleet-focus]` (or `[data-select-fleet]`) to jump the camera back to `Fleet #1`. Perform a short right-click (`<= 5px` drag) on open 3D space to order the whole fleet to move.
+- **Select without moving camera, then explicitly Focus & right-click Move.** Click `[data-action="overview"]` to pull the camera back, then single-click `[data-select-fleet]` and verify the camera stays at overview while the Fleet Command inspector stays open. Next, double-click `[data-select-fleet]`, click `[data-fleet-focus]`, or press `F` to jump the camera back to `Fleet #1`. Perform a short right-click (`<= 5px` drag) on open 3D space to order the whole fleet to move.
 - **Proof.** Capture screenshots of `.hud-left-outliner` and `.hud-bottom-inspector` with `2/2` Destroyers formed up at the rally beacon and `0` console errors.
 
 ## Gotchas

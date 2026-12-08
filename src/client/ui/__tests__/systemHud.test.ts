@@ -366,6 +366,12 @@ class FakeHudElement {
     }
   }
 
+  public dblclick(): void {
+    for (const fn of this.listeners.get('dblclick') ?? []) {
+      fn();
+    }
+  }
+
   public getBoundingClientRect(): { right: number; top: number; left: number; bottom: number } {
     return { left: 0, top: 0, right: 400, bottom: 600 };
   }
@@ -439,6 +445,63 @@ class FakeHudElement {
         for (const _m of this.html.matchAll(regex)) {
           matches.push(new FakeHudElement());
         }
+      } else if (selector === '[data-planet-id]') {
+        const regex = /data-planet-id="([^"]+)"/g;
+        for (const m of this.html.matchAll(regex)) {
+          const el = new FakeHudElement();
+          el.dataset.planetId = m[1]!;
+          matches.push(el);
+        }
+      } else if (selector === '[data-select-fleet]') {
+        const regex = /data-select-fleet="([^"]+)"/g;
+        for (const m of this.html.matchAll(regex)) {
+          const el = new FakeHudElement();
+          el.dataset.selectFleet = m[1]!;
+          matches.push(el);
+        }
+      } else if (selector === '[data-planet-focus]') {
+        const regex = /data-planet-focus="([^"]+)"/g;
+        for (const m of this.html.matchAll(regex)) {
+          const el = new FakeHudElement();
+          el.dataset.planetFocus = m[1]!;
+          matches.push(el);
+        }
+      } else if (selector === '[data-fleet-focus]') {
+        const regex = /data-fleet-focus="([^"]+)"/g;
+        for (const m of this.html.matchAll(regex)) {
+          const el = new FakeHudElement();
+          el.dataset.fleetFocus = m[1]!;
+          matches.push(el);
+        }
+      } else if (selector === '[data-focus-deepspace]') {
+        const regex = /data-focus-deepspace="([^"]+)"/g;
+        for (const m of this.html.matchAll(regex)) {
+          const el = new FakeHudElement();
+          el.dataset.focusDeepspace = m[1]!;
+          matches.push(el);
+        }
+      } else if (selector === '[data-slot-index]') {
+        const regex = /data-slot-index="([^"]+)"/g;
+        for (const m of this.html.matchAll(regex)) {
+          const el = new FakeHudElement();
+          el.dataset.slotIndex = m[1]!;
+          matches.push(el);
+        }
+      } else if (selector === '[data-build-struct]') {
+        const regex = /data-build-struct="([^"]+)"/g;
+        for (const m of this.html.matchAll(regex)) {
+          const el = new FakeHudElement();
+          el.dataset.buildStruct = m[1]!;
+          matches.push(el);
+        }
+      } else if (selector === '[data-fleet-inc]') {
+        const regex = /data-fleet-inc="([^"]+)"\s+data-fleet-id="([^"]+)"/g;
+        for (const m of this.html.matchAll(regex)) {
+          const el = new FakeHudElement();
+          el.dataset.fleetInc = m[1]!;
+          el.dataset.fleetId = m[2]!;
+          matches.push(el);
+        }
       }
       this.interactiveBySelector.set(selector, matches);
     }
@@ -484,8 +547,17 @@ describe('systemHud — battle simulator section visibility', () => {
         cb();
       }
     };
+    const callLog = {
+      selectPlanet: [] as (string | null)[],
+      focusPlanet: [] as string[],
+      selectFleet: [] as (string | null)[],
+      focusFleet: [] as string[],
+      focusDeepSpace: [] as string[],
+      selectAndPinHarvester: [] as (string | null)[],
+    };
     return {
       simAdapter: adapter,
+      callLog,
       getActiveSystem: () => activeSystem,
       getSelectedPlanetId: () => selectedPlanetId,
       getSelectedHarvesterId: () => selectedHarvesterId,
@@ -514,7 +586,18 @@ describe('systemHud — battle simulator section visibility', () => {
       },
       onDeepSpacePlacementResult: () => {},
       loadSystem: () => {},
+      selectPlanet: (planetId: string | null) => {
+        callLog.selectPlanet.push(planetId);
+        selectedPlanetId = planetId;
+        if (planetId) {
+          selectedFleetId = null;
+          selectedHarvesterId = null;
+          selectedDeepSpaceId = null;
+        }
+        notify();
+      },
       focusPlanet: (planetId: string) => {
+        callLog.focusPlanet.push(planetId);
         selectedPlanetId = planetId;
         selectedFleetId = null;
         selectedHarvesterId = null;
@@ -531,6 +614,7 @@ describe('systemHud — battle simulator section visibility', () => {
         notify();
       },
       selectAndPinHarvester: (hId: string | null) => {
+        callLog.selectAndPinHarvester.push(hId);
         selectedHarvesterId = hId;
         if (hId) {
           selectedPlanetId = null;
@@ -540,6 +624,7 @@ describe('systemHud — battle simulator section visibility', () => {
         notify();
       },
       selectFleet: (fId: string | null) => {
+        callLog.selectFleet.push(fId);
         selectedFleetId = fId;
         if (fId) {
           selectedPlanetId = null;
@@ -549,6 +634,7 @@ describe('systemHud — battle simulator section visibility', () => {
         notify();
       },
       focusFleet: (fId: string) => {
+        callLog.focusFleet.push(fId);
         selectedFleetId = fId;
         selectedPlanetId = null;
         selectedHarvesterId = null;
@@ -556,6 +642,7 @@ describe('systemHud — battle simulator section visibility', () => {
         notify();
       },
       focusDeepSpaceStructure: (dsId: string) => {
+        callLog.focusDeepSpace.push(dsId);
         selectedDeepSpaceId = dsId;
         selectedPlanetId = null;
         selectedFleetId = null;
@@ -1106,6 +1193,309 @@ describe('systemHud — battle simulator section visibility', () => {
       expect(
         sim.getAllCombatShips().filter((s) => s.ownerId === 'player_1'),
       ).toHaveLength(0);
+
+      hud.dispose();
+    });
+  });
+
+  it('single-clicks left outliner planets and fleets without auto-focusing camera, while double-click, Focus buttons, and F hotkey focus explicitly', () => {
+    const keyListeners = new Set<(e: KeyboardEvent) => void>();
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    const prevWin = (globalThis as { window?: unknown }).window;
+    const prevNow = Date.now;
+    let fakeNowMs = 10000;
+    Date.now = () => fakeNowMs;
+    (globalThis as { document?: unknown }).document = {
+      createElement: () => new FakeHudElement(),
+    };
+    (globalThis as { window?: unknown }).window = {
+      innerWidth: 1440,
+      setInterval: () => 1,
+      clearInterval: () => {},
+      addEventListener: (type: string, cb: (e: KeyboardEvent) => void) => {
+        if (type === 'keydown') keyListeners.add(cb);
+      },
+      removeEventListener: (type: string, cb: (e: KeyboardEvent) => void) => {
+        if (type === 'keydown') keyListeners.delete(cb);
+      },
+    };
+
+    try {
+      const adapter = new LocalSimAdapter('standard_tactical');
+      const sim = adapter.simulation;
+      const p1 = sim.getPlayerState('player_1');
+      p1.ore = 2000;
+      p1.crystal = 1000;
+
+      expect(
+        sim.submitCommand({
+          type: 'CREATE_FLEET',
+          playerId: 'player_1',
+          name: 'Vanguard Fleet',
+          rallySystemId: 'system_central_hub',
+          rallyPosition: { x: 240, z: -120 },
+          stance: 'aggressive',
+          autoResupply: true,
+        }).ok,
+      ).toBe(true);
+      const fleet = sim.getFleetsForPlayer('player_1')[0]!;
+
+      expect(
+        sim.submitCommand({
+          type: 'BUILD_DEEP_SPACE_STRUCTURE',
+          playerId: 'player_1',
+          systemId: 'system_starter_1',
+          position: { x: 500, z: 300 },
+          structureId: 'logistics_hub',
+        }).ok,
+      ).toBe(true);
+      const hub = sim.getDeepSpaceStructuresInSystem('system_starter_1')[0]!;
+
+      const sceneManager = createFakeSceneManager(adapter);
+      const callLog = (
+        sceneManager as unknown as {
+          callLog: {
+            selectPlanet: (string | null)[];
+            focusPlanet: string[];
+            selectFleet: (string | null)[];
+            focusFleet: string[];
+            focusDeepSpace: string[];
+            selectAndPinHarvester: (string | null)[];
+          };
+        }
+      ).callLog;
+
+      const container = new FakeHudElement();
+      const hud = mountSystemHud(
+        container as unknown as HTMLElement,
+        sim.galaxy,
+        sceneManager,
+      );
+
+      const leftOutliner = container.children.find(
+        (c) => c.className === 'hud-left-outliner',
+      )!;
+      const bottomInspector = container.children.find(
+        (c) => c.className === 'hud-bottom-inspector',
+      )!;
+
+      const activePlanets = sceneManager.getActiveSystem().planets;
+      const homePlanet = activePlanets[0]!;
+      const secondaryPlanet = activePlanets[1]!;
+
+      // 1. Single-clicking a planet in the left outliner selects it WITHOUT focusing camera
+      const secondaryBtn = leftOutliner
+        .querySelectorAll('[data-planet-id]')
+        .find((b) => b.dataset.planetId === secondaryPlanet.id)!;
+      secondaryBtn.click();
+
+      expect(callLog.selectPlanet).toEqual([secondaryPlanet.id]);
+      expect(callLog.focusPlanet).toEqual([]);
+      expect(sceneManager.getSelectedPlanetId()).toBe(secondaryPlanet.id);
+      expect(readSubtreeHtml(bottomInspector)).toContain(secondaryPlanet.name);
+      expect(readSubtreeHtml(bottomInspector)).toContain(`data-planet-focus="${secondaryPlanet.id}"`);
+
+      // 2. Interleaved click (Planet -> Fleet -> Planet within 450ms) does NOT falsely double-click focus
+      fakeNowMs += 150;
+      const fleetBtn = leftOutliner
+        .querySelectorAll('[data-select-fleet]')
+        .find((b) => b.dataset.selectFleet === fleet.id)!;
+      fleetBtn.click();
+
+      expect(callLog.selectFleet).toEqual([fleet.id]);
+      expect(callLog.focusFleet).toEqual([]);
+      expect(sceneManager.getSelectedFleetId()).toBe(fleet.id);
+      expect(readSubtreeHtml(bottomInspector)).toContain('data-inspector-kind="fleet"');
+
+      // Remote fleet queueing works immediately after single-click without focusing camera
+      const incDestroyerBtn = bottomInspector
+        .querySelectorAll('[data-fleet-inc]')
+        .find((b) => b.dataset.fleetInc === 'destroyer')!;
+      incDestroyerBtn.click();
+      expect(sim.getFleetById(fleet.id)?.desiredCounts.destroyer).toBe(1);
+      expect(callLog.focusFleet).toEqual([]);
+
+      fakeNowMs += 150;
+      const secondaryBtnAfter = leftOutliner
+        .querySelectorAll('[data-planet-id]')
+        .find((b) => b.dataset.planetId === secondaryPlanet.id)!;
+      secondaryBtnAfter.click();
+      expect(callLog.focusPlanet).toEqual([]);
+      expect(sceneManager.getSelectedPlanetId()).toBe(secondaryPlanet.id);
+
+      // 3. Single-clicking Homeworld selects it and lets us remotely queue a Refinery without focusing camera
+      fakeNowMs += 600;
+      const homeBtn = leftOutliner
+        .querySelectorAll('[data-planet-id]')
+        .find((b) => b.dataset.planetId === homePlanet.id)!;
+      homeBtn.click();
+      expect(callLog.focusPlanet).toEqual([]);
+      const slot2Btn = bottomInspector
+        .querySelectorAll('[data-slot-index]')
+        .find((b) => b.dataset.slotIndex === '2')!;
+      slot2Btn.click();
+      const buildRefineryBtn = bottomInspector
+        .querySelectorAll('[data-build-struct]')
+        .find((b) => b.dataset.buildStruct === 'refinery')!;
+      buildRefineryBtn.click();
+      expect(
+        sim.getPlanetState(homePlanet.id).structures.some((s) => s.structureId === 'refinery'),
+      ).toBe(true);
+      expect(callLog.focusPlanet).toEqual([]);
+
+      // 4. Rapid double-click on Planet in left outliner focuses camera (and native dblclick immediately after is deduped)
+      fakeNowMs += 600;
+      leftOutliner
+        .querySelectorAll('[data-planet-id]')
+        .find((b) => b.dataset.planetId === homePlanet.id)!
+        .click();
+      expect(callLog.focusPlanet).toEqual([]);
+      fakeNowMs += 180;
+      const homeBtnSecondClick = leftOutliner
+        .querySelectorAll('[data-planet-id]')
+        .find((b) => b.dataset.planetId === homePlanet.id)!;
+      homeBtnSecondClick.click();
+      homeBtnSecondClick.dblclick();
+      expect(callLog.focusPlanet).toEqual([homePlanet.id]);
+
+      // 5. Rapid double-click on Fleet in left outliner focuses camera
+      fakeNowMs += 600;
+      leftOutliner
+        .querySelectorAll('[data-select-fleet]')
+        .find((b) => b.dataset.selectFleet === fleet.id)!
+        .click();
+      expect(callLog.focusFleet).toEqual([]);
+      fakeNowMs += 150;
+      leftOutliner
+        .querySelectorAll('[data-select-fleet]')
+        .find((b) => b.dataset.selectFleet === fleet.id)!
+        .click();
+      expect(callLog.focusFleet).toEqual([fleet.id]);
+
+      // 6. Dedicated Focus button in bottom inspector focuses Fleet and Planet
+      const fleetFocusBtn = bottomInspector.querySelector('[data-fleet-focus]')!;
+      fleetFocusBtn.click();
+      expect(callLog.focusFleet).toEqual([fleet.id, fleet.id]);
+
+      fakeNowMs += 600;
+      leftOutliner
+        .querySelectorAll('[data-planet-id]')
+        .find((b) => b.dataset.planetId === secondaryPlanet.id)!
+        .click();
+      const planetFocusBtn = bottomInspector.querySelector('[data-planet-focus]')!;
+      planetFocusBtn.click();
+      expect(callLog.focusPlanet).toEqual([homePlanet.id, secondaryPlanet.id]);
+
+      // 7. F hotkey focuses currently selected entity (Planet, Fleet, Deep Space) and ignores Ctrl+F or INPUT focus
+      const fireKey = (event: Partial<KeyboardEvent>): void => {
+        for (const listener of keyListeners) {
+          listener({
+            defaultPrevented: false,
+            ctrlKey: false,
+            metaKey: false,
+            altKey: false,
+            preventDefault: () => {},
+            ...event,
+          } as KeyboardEvent);
+        }
+      };
+
+      // Planet selected -> F focuses planet
+      fireKey({ key: 'f' });
+      expect(callLog.focusPlanet).toEqual([
+        homePlanet.id,
+        secondaryPlanet.id,
+        secondaryPlanet.id,
+      ]);
+
+      // Ctrl+F and typing inside an INPUT do NOT trigger camera focus
+      fireKey({ key: 'f', ctrlKey: true });
+      fireKey({ key: 'F', target: { tagName: 'INPUT' } as unknown as EventTarget });
+      expect(callLog.focusPlanet).toHaveLength(3);
+
+      // Fleet selected -> F focuses fleet
+      sceneManager.selectFleet(fleet.id);
+      fireKey({ key: 'F' });
+      expect(callLog.focusFleet).toEqual([fleet.id, fleet.id, fleet.id]);
+
+      // Deep-Space station selected -> F focuses deep-space station
+      sceneManager.focusDeepSpaceStructure(hub.id);
+      fireKey({ key: 'f' });
+      expect(callLog.focusDeepSpace).toEqual([hub.id, hub.id]);
+
+      hud.dispose();
+    } finally {
+      Date.now = prevNow;
+      (globalThis as { document?: unknown }).document = prevDoc;
+      (globalThis as { window?: unknown }).window = prevWin;
+    }
+  });
+
+  it('keeps Guided Tutorial selection and target progression working without auto-focusing camera on outliner single-click', () => {
+    runWithFakeDom(() => {
+      const adapter = new LocalSimAdapter('tutorial');
+      const sim = adapter.simulation;
+      const sceneManager = createFakeSceneManager(adapter);
+      const callLog = (
+        sceneManager as unknown as {
+          callLog: {
+            selectPlanet: (string | null)[];
+            focusPlanet: string[];
+            selectFleet: (string | null)[];
+            focusFleet: string[];
+          };
+        }
+      ).callLog;
+
+      const container = new FakeHudElement();
+      const hud = mountSystemHud(
+        container as unknown as HTMLElement,
+        sim.galaxy,
+        sceneManager,
+      );
+
+      const leftOutliner = container.children.find(
+        (c) => c.className === 'hud-left-outliner',
+      )!;
+      const bottomInspector = container.children.find(
+        (c) => c.className === 'hud-bottom-inspector',
+      )!;
+      const topRightSlot = container.children.find(
+        (c) => c.className === 'hud-top-right-slot',
+      )!;
+
+      // Tutorial Step 1 is active
+      expect(readSubtreeHtml(topRightSlot)).toContain('Build an Orbital Refinery');
+
+      // Select secondary planet then single-click Homeworld from left outliner -> selects Homeworld without auto-focusing
+      const homePlanetId = 'system_starter_1_homeworld';
+      const secondaryPlanetId = sceneManager.getActiveSystem().planets[1]!.id;
+      leftOutliner
+        .querySelectorAll('[data-planet-id]')
+        .find((b) => b.dataset.planetId === secondaryPlanetId)!
+        .click();
+      expect(sceneManager.getSelectedPlanetId()).toBe(secondaryPlanetId);
+
+      leftOutliner
+        .querySelectorAll('[data-planet-id]')
+        .find((b) => b.dataset.planetId === homePlanetId)!
+        .click();
+      expect(sceneManager.getSelectedPlanetId()).toBe(homePlanetId);
+      expect(callLog.focusPlanet).toEqual([]);
+
+      // Build Refinery on Slot 2 remotely -> completes Step 1 once finished
+      bottomInspector
+        .querySelectorAll('[data-slot-index]')
+        .find((b) => b.dataset.slotIndex === '2')!
+        .click();
+      bottomInspector
+        .querySelectorAll('[data-build-struct]')
+        .find((b) => b.dataset.buildStruct === 'refinery')!
+        .click();
+      expect(
+        sim.getPlanetState(homePlanetId).structures.some((s) => s.structureId === 'refinery'),
+      ).toBe(true);
+      expect(callLog.focusPlanet).toEqual([]);
 
       hud.dispose();
     });

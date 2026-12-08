@@ -106,7 +106,7 @@ export function renderFleetInspectorHtml(params: RenderFleetInspectorParams): st
           <strong>${fleet.name}</strong> — ${fleetShips.length} ship${fleetShips.length === 1 ? '' : 's'} • Right-click space to Move • Right-click hostile to Attack
         </div>
         <div class="hud-btn-row">
-          <button type="button" class="hud-btn" data-fleet-focus="${fleet.id}" title="Jump camera to ${fleet.name}">
+          <button type="button" class="hud-btn" data-fleet-focus="${fleet.id}" title="Jump camera to ${fleet.name} (F)">
             Focus
           </button>
           <button type="button" class="hud-btn ${fleet.autoResupply ? 'active' : ''}" data-fleet-resupply="${fleet.id}">
@@ -259,7 +259,7 @@ export function renderDeepSpaceInspectorHtml(
           <span class="hud-badge">${ds.ownerId.toUpperCase()}</span>
         </div>
         <div class="hud-btn-row">
-          <button type="button" class="hud-btn" data-focus-deepspace="${ds.id}">Focus</button>
+          <button type="button" class="hud-btn" data-focus-deepspace="${ds.id}" title="Focus camera on ${cfg.displayName} (F)">Focus</button>
           <button type="button" class="hud-btn" data-action="clear-selection">Close</button>
         </div>
       </div>
@@ -274,6 +274,6 @@ export function renderDeepSpaceInspectorHtml(
 
 export function renderEmptySelectionHintHtml(): string {
   return `<div class="hud-empty-hint-pill" data-inspector-kind="none">
-    Select a Planet, Fleet, Harvester, or Deep-Space Station to inspect • Left-Drag / WASD: Pan • Right-Drag: Orbit • Scroll: Zoom
+    Select a Planet, Fleet, Harvester, or Station • F / Double-Click Outliner: Focus • Drag / WASD: Pan • Right-Drag: Orbit • Scroll: Zoom
   </div>`;
 }
