@@ -9,6 +9,14 @@ This file defines the architectural, visual, and gameplay invariants for **StarC
 * **Always Keep `README.md` & All Affected `.md` Files Up to Date**: Whenever any code change, feature implementation, design choice, balance adjustment, build option, or architectural change is made, the agent **must** check and update [README.md](./README.md) and **all other affected `.md` files** (including [docs/artstyle.md](./docs/artstyle.md), [docs/sounds.md](./docs/sounds.md), and verification feature docs under [.agents/skills/verify-starconquest/features/](./.agents/skills/verify-starconquest/features/README.md)) at the same time so every source-of-truth document stays accurate and never drifts out of sync with the codebase.
 * **Prune Completed Section 12 Items**: When a bug or planned feature in [README.md](./README.md) Section 12 is completed, **remove** it from Section 12 instead of marking it `— Implemented` (and remove any stale `— Implemented` items encountered) so documentation stays concise and current.
 
+### 0.1 Hindsight Project Memory (Read Before, Write After)
+
+The local **Hindsight** memory server (dashboard: `http://starborne:9999/dashboard`, API/MCP: `http://hindsight-server:8888`) holds this project's past decisions (git rationale and developer chats) in the bank **`coding-agent::StarConquest`**. It is exposed to agents as the **`hindsight`** MCP server (`http://hindsight-server:8888/mcp/`); every tool takes a `bank_id` argument.
+
+* **Read First**: Before changing code, fixing a bug, or making a design/balance choice, call the Hindsight `recall` tool with `bank_id: "coding-agent::StarConquest"` and a query describing the task or symptom. Follow any recalled decision. If memories conflict, the **latest** decision wins. Treat memory as a hint to be checked against the current code and `README.md` (which stays the source of truth), not as proof.
+* **Write After**: When a task is finished, call `retain` (same `bank_id`) with a short, self-contained summary of what was decided or changed and **why** (rationale, exact identifiers and literal values, rejected alternatives, superseded rules). Use `context` such as `"agent work summary for StarConquest"` and `tags` like `["source:agent", "knowledge:decision"]`. Do not retain secrets or unverified claims; record failures as "attempted, not verified".
+* **Fallback**: If the MCP tool is unavailable, use the REST API directly (`POST /v1/default/banks/coding-agent::StarConquest/memories/recall` or `/memories`). If Hindsight is unreachable, say so in the final report instead of silently skipping it.
+
 ---
 
 ## 1. Selected Tech Stack
