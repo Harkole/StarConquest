@@ -307,4 +307,112 @@ describe('TutorialController', () => {
       expect(createFleetBtn.classList.contains('tutorial-highlight')).toBe(true);
     });
   });
+
+  it('flashes the in-progress construction timer and updates coach copy instead of prompting to build again', () => {
+    withFakeDocument(() => {
+      const sim = new GameSimulation('tutorial');
+      const host = new FakeElement();
+      const hudRoot = new FakeElement();
+
+      const slot2Pill = makeTargetNode('slotIndex', '2');
+      const slot3Pill = makeTargetNode('slotIndex', '3');
+      const refineryBtn = makeTargetNode('buildStruct', 'refinery');
+      const structStatusTimer = makeTargetNode('hudField', 'struct-status');
+      hudRoot.append(slot2Pill, slot3Pill, refineryBtn, structStatusTimer);
+
+      const controller = new TutorialController({
+        hostContainer: host as unknown as HTMLElement,
+        hudRoot: hudRoot as unknown as HTMLElement,
+        initialPresetId: 'tutorial',
+      });
+
+      // Before building: flashes build-struct="refinery" and shows default instruction
+      controller.sync(
+        sim,
+        'player_1',
+        makeBaseUiContext({
+          activeSystemId: 'system_starter_1',
+          selectedSlotIndex: 2,
+          selectedSlotOccupied: false,
+          firstEmptySlotIndex: 2,
+        }),
+      );
+      expect(refineryBtn.classList.contains('tutorial-highlight')).toBe(true);
+      expect(structStatusTimer.classList.contains('tutorial-highlight')).toBe(false);
+      expect(controller.getRootElement().innerHTML).toContain(
+        TUTORIAL_STEPS[0]!.instruction,
+      );
+
+      // Start constructing Refinery on Slot 2
+      expect(
+        sim.submitCommand({
+          type: 'BUILD_ORBITAL_STRUCTURE',
+          playerId: 'player_1',
+          planetId: 'system_starter_1_homeworld',
+          slotIndex: 2,
+          structureId: 'refinery',
+        }).ok,
+      ).toBe(true);
+
+      // Sync while viewing Slot 2 -> flashes [data-hud-field="struct-status"] timer and updates coach copy
+      controller.sync(
+        sim,
+        'player_1',
+        makeBaseUiContext({
+          activeSystemId: 'system_starter_1',
+          selectedSlotIndex: 2,
+          selectedSlotOccupied: true,
+          firstEmptySlotIndex: 3,
+        }),
+      );
+      expect(structStatusTimer.classList.contains('tutorial-highlight')).toBe(true);
+      expect(refineryBtn.classList.contains('tutorial-highlight')).toBe(false);
+      expect(slot3Pill.classList.contains('tutorial-highlight')).toBe(false);
+      expect(controller.getRootElement().innerHTML).toContain('under construction');
+
+      // Clicking an empty slot (Slot 3) while Refinery is building -> flashes Slot 2 pill, NOT refinery build button
+      controller.sync(
+        sim,
+        'player_1',
+        makeBaseUiContext({
+          activeSystemId: 'system_starter_1',
+          selectedSlotIndex: 3,
+          selectedSlotOccupied: false,
+          firstEmptySlotIndex: 3,
+        }),
+      );
+      expect(slot2Pill.classList.contains('tutorial-highlight')).toBe(true);
+      expect(refineryBtn.classList.contains('tutorial-highlight')).toBe(false);
+      expect(structStatusTimer.classList.contains('tutorial-highlight')).toBe(false);
+
+      // Cancelling the build reverts highlight to build-struct="refinery" and restores default instruction
+      const refinery = sim
+        .getPlanetState('system_starter_1_homeworld')
+        .structures.find((s) => s.structureId === 'refinery')!;
+      expect(
+        sim.submitCommand({
+          type: 'CANCEL_ORBITAL_STRUCTURE',
+          playerId: 'player_1',
+          structureId: refinery.id,
+        }).ok,
+      ).toBe(true);
+
+      controller.sync(
+        sim,
+        'player_1',
+        makeBaseUiContext({
+          activeSystemId: 'system_starter_1',
+          selectedSlotIndex: 2,
+          selectedSlotOccupied: false,
+          firstEmptySlotIndex: 2,
+        }),
+      );
+      expect(refineryBtn.classList.contains('tutorial-highlight')).toBe(true);
+      expect(slot2Pill.classList.contains('tutorial-highlight')).toBe(false);
+      expect(structStatusTimer.classList.contains('tutorial-highlight')).toBe(false);
+      expect(controller.getRootElement().innerHTML).toContain(
+        TUTORIAL_STEPS[0]!.instruction,
+      );
+    });
+  });
 });
