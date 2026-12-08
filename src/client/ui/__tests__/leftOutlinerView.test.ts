@@ -43,6 +43,7 @@ describe('leftOutlinerView', () => {
     }
     for (const planet of activeSystem.planets) {
       expect(html).toContain(`data-planet-id="${planet.id}"`);
+      expect(html).toContain(`Click to select ${planet.name} • Double-click to focus camera`);
     }
     expect(html).toContain('data-action="create-fleet"');
     expect(html).toContain('data-hud-field="system-reserves-ore"');
@@ -88,6 +89,7 @@ describe('leftOutlinerView', () => {
 
     const html = renderLeftOutlinerHtml(model);
     expect(html).toContain(`data-select-fleet="${createdFleet.id}"`);
+    expect(html).toContain(`Click to select ${createdFleet.name} • Double-click to focus camera`);
     expect(html).toContain(createdFleet.name);
   });
 });

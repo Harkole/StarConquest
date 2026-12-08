@@ -211,6 +211,9 @@ export class SystemSceneManager {
     }
   }
 
+  /**
+   * Selects a fleet for remote management/orders without moving the camera or switching systems.
+   */
   public selectFleet(fleetId: string | null): void {
     if (!fleetId) {
       this.selectedFleetId = null;
@@ -219,7 +222,16 @@ export class SystemSceneManager {
       this.notifySelectionChanged();
       return;
     }
-    this.focusFleet(fleetId);
+    const fleet = this.simAdapter.simulation.getFleetById(fleetId);
+    if (!fleet) {
+      return;
+    }
+    this.selectedPlanetId = null;
+    this.selectedHarvesterId = null;
+    this.selectedCombatShipId = null;
+    this.selectedDeepSpaceId = null;
+    this.selectedFleetId = fleetId;
+    this.notifySelectionChanged();
   }
 
   /**
@@ -552,6 +564,27 @@ export class SystemSceneManager {
     }
 
     return targetSystem;
+  }
+
+  /**
+   * Selects a planet in the active system for remote management without moving the camera.
+   */
+  public selectPlanet(planetId: string | null): void {
+    if (!planetId) {
+      this.selectedPlanetId = null;
+      this.notifySelectionChanged();
+      return;
+    }
+    const planet = this.activeSystem.planets.find((p) => p.id === planetId);
+    if (!planet) {
+      return;
+    }
+    this.selectedPlanetId = planet.id;
+    this.selectedFleetId = null;
+    this.selectedCombatShipId = null;
+    this.selectedHarvesterId = null;
+    this.selectedDeepSpaceId = null;
+    this.notifySelectionChanged();
   }
 
   public focusPlanet(planetId: string): void {
