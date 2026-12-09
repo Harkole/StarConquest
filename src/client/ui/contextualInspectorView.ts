@@ -67,6 +67,9 @@ export function renderFleetInspectorHtml(params: RenderFleetInspectorParams): st
   const isFleetPatrolPending =
     pendingFleetOrder?.mode === 'fleet_patrol' &&
     pendingFleetOrder.fleetId === fleet.id;
+  const isFleetAttackPending =
+    pendingFleetOrder?.mode === 'fleet_attack' &&
+    pendingFleetOrder.fleetId === fleet.id;
   const otherFleets = allPlayerFleets.filter((f) => f.id !== fleet.id);
   const techCount = sim.getPlayerTechModuleCount(playerId);
 
@@ -103,7 +106,7 @@ export function renderFleetInspectorHtml(params: RenderFleetInspectorParams): st
     <div class="slot-detail-box" data-inspector-kind="fleet" style="flex-direction: column; align-items: stretch;">
       <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;">
         <div>
-          <strong>${fleet.name}</strong> — ${fleetShips.length} ship${fleetShips.length === 1 ? '' : 's'} • Right-click space to Move • Right-click hostile to Attack
+          <strong>${fleet.name}</strong> — ${fleetShips.length} ship${fleetShips.length === 1 ? '' : 's'} • Right-click space to Move • Right-click hostile or Shift+A to Attack (Right-click or Esc to cancel)
         </div>
         <div class="hud-btn-row">
           <button type="button" class="hud-btn" data-fleet-focus="${fleet.id}" title="Jump camera to ${fleet.name} (F)">
@@ -112,7 +115,10 @@ export function renderFleetInspectorHtml(params: RenderFleetInspectorParams): st
           <button type="button" class="hud-btn ${fleet.autoResupply ? 'active' : ''}" data-fleet-resupply="${fleet.id}">
             Resupply: ${fleet.autoResupply ? 'ON ↻' : 'OFF'}
           </button>
-          <button type="button" class="hud-btn ${isFleetPatrolPending ? 'active' : ''}" data-fleet-patrol="${fleet.id}">
+          <button type="button" class="hud-btn ${isFleetAttackPending ? 'active' : ''}" data-fleet-attack="${fleet.id}" title="Attack target or Attack-Move to location (Shift+A • Right-click or Esc to cancel)">
+            ${isFleetAttackPending ? 'Attack Target...' : 'Attack (Shift+A)'}
+          </button>
+          <button type="button" class="hud-btn ${isFleetPatrolPending ? 'active' : ''}" data-fleet-patrol="${fleet.id}" title="Set a 2-waypoint patrol loop (Right-click or Esc to cancel)">
             ${isFleetPatrolPending ? `Patrol Wp #${(pendingFleetOrder?.waypointCount ?? 0) + 1}/2...` : 'Patrol Route (2 Clicks)'}
           </button>
           <button type="button" class="hud-btn ${fleet.orderType === 'flee' ? 'active' : ''}" data-fleet-flee="${fleet.id}" title="Flee at full speed to the nearest Logistics Hub, Planetary Outpost, or C&C">

@@ -235,12 +235,15 @@ export function renderLeftOutlinerHtml(model: LeftOutlinerModel): string {
     .join('');
 
   const fleetsHtml = model.fleets
-    .map(
-      (f) => `<button class="hud-btn ${f.isSelected ? 'active' : ''}" data-select-fleet="${f.id}" title="Click to select ${f.name} • Double-click to focus camera">
-        <span class="outliner-btn-label">${f.name}</span>
+    .map((f, index) => {
+      const hotkeyBadge =
+        index < 9 ? `<span class="hud-badge">[${index + 1}]</span> ` : '';
+      const hotkeyTitle = index < 9 ? ` • Press ${index + 1} to select` : '';
+      return `<button class="hud-btn ${f.isSelected ? 'active' : ''}" data-select-fleet="${f.id}" title="Click to select ${f.name} • Double-click to focus camera${hotkeyTitle}">
+        <span class="outliner-btn-label">${hotkeyBadge}${f.name}</span>
         <span class="hud-badge">${f.liveCount}/${f.targetCount}${f.autoResupply ? ' ↻' : ''}</span>
-      </button>`,
-    )
+      </button>`;
+    })
     .join('');
 
   const sectorSectionHtml =

@@ -3,6 +3,8 @@ import { BATTLE_SIMULATOR_SYSTEM_ID } from '../../shared/sim/gameSimulation.ts';
 import type { SimulationView } from '../../shared/sim/simulationView.ts';
 import { formatMatchClockSeconds } from './lobbyController.ts';
 
+export const SIM_SPEED_STEPS = [1, 2, 4] as const;
+
 export type MatchStatusTone =
   | 'victory'
   | 'defeat'
@@ -149,9 +151,10 @@ export function mountTopBar(
         <span class="econ-label">MATCH</span>
         <strong id="hud-match-status-val">4/4 C&amp;C</strong>
       </div>
-      <button class="hud-btn" data-speed="1">1x</button>
-      <button class="hud-btn" data-speed="2">2x</button>
-      <button class="hud-btn" data-speed="4">4x</button>
+      ${SIM_SPEED_STEPS.map(
+        (spd) =>
+          `<button class="hud-btn" data-speed="${spd}" title="Simulation Speed ${spd}x (&lt; / &gt;)">${spd}x</button>`,
+      ).join('\n      ')}
       <button class="hud-btn" data-action="toggle-music" aria-label="Mute ambient music" title="Mute ambient music" style="display: inline-flex; align-items: center; justify-content: center; padding: 4px 8px;">
         ${SPEAKER_UNMUTED_SVG}
       </button>

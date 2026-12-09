@@ -6,7 +6,7 @@ Galaxy Navigation & Economy lets a player switch across all 5 hub-and-spoke star
 
 - `nav-system-switch` switches the active 3D star system between the 4 starter systems and the Central Nexus (`system_central_hub`).
 - `nav-camera-focus` selects planets in `.hud-left-outliner` on single-click without moving the camera, and focuses the camera on any planet via double-click, `[data-planet-focus]`, or the `F` hotkey, as well as wormholes (focus-only without false transit) and System Overview.
-- `econ-speed-controls` switches simulation speed between `1x`, `2x`, and `4x` without breaking live DOM patching.
+- `econ-speed-controls` switches simulation speed between `1x`, `2x`, and `4x` via top-bar buttons or `,` / `<` and `.` / `>` hotkeys without breaking live DOM patching.
 - `econ-hub-mining` toggles `Mining: Local System` ↔ `Mining: Central Hub` for player Harvesters.
 - `econ-harvester-inspect` selects an assigned Harvester from the C&C/Refinery panel, opens the live telemetry card, and pins/unpins camera follow.
 
