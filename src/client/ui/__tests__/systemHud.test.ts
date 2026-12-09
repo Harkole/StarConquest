@@ -473,6 +473,13 @@ class FakeHudElement {
           el.dataset.fleetFocus = m[1]!;
           matches.push(el);
         }
+      } else if (selector === '[data-fleet-attack]') {
+        const regex = /data-fleet-attack="([^"]+)"/g;
+        for (const m of this.html.matchAll(regex)) {
+          const el = new FakeHudElement();
+          el.dataset.fleetAttack = m[1]!;
+          matches.push(el);
+        }
       } else if (selector === '[data-focus-deepspace]') {
         const regex = /data-focus-deepspace="([^"]+)"/g;
         for (const m of this.html.matchAll(regex)) {
@@ -537,6 +544,11 @@ describe('systemHud — battle simulator section visibility', () => {
   function createFakeSceneManager(adapter: LocalSimAdapter): SystemSceneManager {
     const activeSystem = adapter.simulation.galaxy.systems[0]!;
     let pendingDeepSpace: string | null = null;
+    let pendingFleetOrder: {
+      readonly mode: 'rally' | 'patrol' | 'create_fleet' | 'fleet_patrol' | 'fleet_attack';
+      readonly fleetId?: string;
+      readonly waypointCount: number;
+    } | null = null;
     let selectedPlanetId: string | null = activeSystem.planets[0]?.id ?? null;
     let selectedFleetId: string | null = null;
     let selectedHarvesterId: string | null = null;
@@ -554,6 +566,7 @@ describe('systemHud — battle simulator section visibility', () => {
       focusFleet: [] as string[],
       focusDeepSpace: [] as string[],
       selectAndPinHarvester: [] as (string | null)[],
+      startFleetAttackPlacement: [] as string[],
     };
     return {
       simAdapter: adapter,
@@ -574,7 +587,30 @@ describe('systemHud — battle simulator section visibility', () => {
         selectedDeepSpaceId = null;
         notify();
       },
-      getPendingFleetOrder: () => null,
+      getPendingFleetOrder: () => pendingFleetOrder,
+      startFleetAttackPlacement: (fId: string) => {
+        callLog.startFleetAttackPlacement.push(fId);
+        pendingDeepSpace = null;
+        pendingFleetOrder = {
+          mode: 'fleet_attack',
+          fleetId: fId,
+          waypointCount: 0,
+        };
+        notify();
+      },
+      startFleetPatrolPlacement: (fId: string) => {
+        pendingDeepSpace = null;
+        pendingFleetOrder = {
+          mode: 'fleet_patrol',
+          fleetId: fId,
+          waypointCount: 0,
+        };
+        notify();
+      },
+      cancelFleetOrderPlacement: () => {
+        pendingFleetOrder = null;
+        notify();
+      },
       getPendingRallyDockyardId: () => null,
       getActiveWormholes: () => [],
       getLastMatchSystemId: () => activeSystem.id,
@@ -1499,5 +1535,176 @@ describe('systemHud — battle simulator section visibility', () => {
 
       hud.dispose();
     });
+  });
+
+  it('supports time speed keybinds (< / > and , / .), fleet selection hotkeys (1-9), and Shift+A attack mode', () => {
+    const prevDoc = (globalThis as { document?: unknown }).document;
+    const prevWin = (globalThis as { window?: unknown }).window;
+
+    const keyListeners: Array<(e: KeyboardEvent) => void> = [];
+    (globalThis as { document?: unknown }).document = {
+      createElement: () => new FakeHudElement(),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    };
+    (globalThis as { window?: unknown }).window = {
+      setInterval: () => 1,
+      clearInterval: () => {},
+      addEventListener: (type: string, cb: (e: KeyboardEvent) => void) => {
+        if (type === 'keydown') {
+          keyListeners.push(cb);
+        }
+      },
+      removeEventListener: (type: string, cb: (e: KeyboardEvent) => void) => {
+        if (type === 'keydown') {
+          const idx = keyListeners.indexOf(cb);
+          if (idx >= 0) {
+            keyListeners.splice(idx, 1);
+          }
+        }
+      },
+    };
+
+    try {
+      const adapter = new LocalSimAdapter('standard_tactical');
+      const sim = adapter.simulation;
+      const sysId = sim.galaxy.systems[0]!.id;
+      expect(
+        adapter.submitPlayerCommand({
+          type: 'CREATE_FLEET',
+          playerId: 'player_1',
+          rallySystemId: sysId,
+          rallyPosition: { x: 200, z: 0 },
+          stance: 'aggressive',
+          autoResupply: true,
+        }).ok,
+      ).toBe(true);
+      expect(
+        adapter.submitPlayerCommand({
+          type: 'CREATE_FLEET',
+          playerId: 'player_1',
+          rallySystemId: sysId,
+          rallyPosition: { x: -200, z: 0 },
+          stance: 'aggressive',
+          autoResupply: true,
+        }).ok,
+      ).toBe(true);
+      const fleets = sim.getFleetsForPlayer('player_1');
+      expect(fleets).toHaveLength(2);
+      const fleet1 = fleets[0]!;
+      const fleet2 = fleets[1]!;
+
+      const sceneManager = createFakeSceneManager(adapter);
+      const callLog = (
+        sceneManager as unknown as {
+          callLog: {
+            selectFleet: (string | null)[];
+            focusFleet: string[];
+            startFleetAttackPlacement: string[];
+          };
+        }
+      ).callLog;
+
+      let appStateKind: 'in_match' | 'pause_menu' = 'in_match';
+      const container = new FakeHudElement();
+      const hud = mountSystemHud(
+        container as unknown as HTMLElement,
+        sim.galaxy,
+        sceneManager,
+        undefined,
+        {
+          getAppState: () =>
+            ({ kind: appStateKind }) as unknown as ReturnType<
+              NonNullable<NonNullable<Parameters<typeof mountSystemHud>[4]>['getAppState']>
+            >,
+        },
+      );
+
+      const fireKey = (event: Partial<KeyboardEvent>): void => {
+        for (const listener of keyListeners) {
+          listener({
+            defaultPrevented: false,
+            ctrlKey: false,
+            metaKey: false,
+            altKey: false,
+            shiftKey: false,
+            preventDefault: () => {},
+            ...event,
+          } as KeyboardEvent);
+        }
+      };
+
+      // 1. Time speed keybinds: . / > step up, , / < step down, clamped to [1, 2, 4]
+      expect(adapter.simSpeedMultiplier).toBe(1);
+      fireKey({ key: '.' });
+      expect(adapter.simSpeedMultiplier).toBe(2);
+      fireKey({ key: '>', shiftKey: true });
+      expect(adapter.simSpeedMultiplier).toBe(4);
+      fireKey({ key: '.' });
+      expect(adapter.simSpeedMultiplier).toBe(4);
+      fireKey({ key: ',' });
+      expect(adapter.simSpeedMultiplier).toBe(2);
+      fireKey({ key: '<', shiftKey: true });
+      expect(adapter.simSpeedMultiplier).toBe(1);
+      fireKey({ key: ',' });
+      expect(adapter.simSpeedMultiplier).toBe(1);
+
+      // Modifiers, editable inputs, and non-in_match ignore speed keybinds
+      fireKey({ key: '.', ctrlKey: true });
+      fireKey({ key: '.', target: { tagName: 'INPUT' } as unknown as EventTarget });
+      appStateKind = 'pause_menu';
+      fireKey({ key: '.' });
+      expect(adapter.simSpeedMultiplier).toBe(1);
+      appStateKind = 'in_match';
+
+      // 2. Fleet selection hotkeys 1-9 select fleet without moving camera
+      fireKey({ key: '2' });
+      expect(sceneManager.getSelectedFleetId()).toBe(fleet2.id);
+      expect(callLog.selectFleet).toEqual([fleet2.id]);
+      expect(callLog.focusFleet).toEqual([]);
+
+      fireKey({ key: '1' });
+      expect(sceneManager.getSelectedFleetId()).toBe(fleet1.id);
+      expect(callLog.selectFleet).toEqual([fleet2.id, fleet1.id]);
+      expect(callLog.focusFleet).toEqual([]);
+
+      // Out-of-range index or modifiers do not change selection
+      fireKey({ key: '9' });
+      fireKey({ key: '2', ctrlKey: true });
+      fireKey({ key: '2', target: { tagName: 'TEXTAREA' } as unknown as EventTarget });
+      expect(sceneManager.getSelectedFleetId()).toBe(fleet1.id);
+
+      // 3. Shift+A enters Attack targeting mode for selected fleet; plain 'a' does not
+      fireKey({ key: 'a', shiftKey: false });
+      expect(callLog.startFleetAttackPlacement).toEqual([]);
+      expect(sceneManager.getPendingFleetOrder()).toBeNull();
+
+      fireKey({ key: 'A', shiftKey: true });
+      expect(callLog.startFleetAttackPlacement).toEqual([fleet1.id]);
+      expect(sceneManager.getPendingFleetOrder()?.mode).toBe('fleet_attack');
+
+      const bottomInspector = container.children.find(
+        (c) => c.className === 'hud-bottom-inspector',
+      )!;
+      const inspectorHtml = readSubtreeHtml(bottomInspector);
+      expect(inspectorHtml).toContain(`data-fleet-attack="${fleet1.id}"`);
+      expect(inspectorHtml).toContain('Attack Target...');
+      expect(inspectorHtml).toContain('Shift+A');
+
+      // Clicking Attack (Shift+A) button in inspector also triggers startFleetAttackPlacement
+      sceneManager.cancelFleetOrderPlacement();
+      sceneManager.selectFleet(fleet2.id);
+      const attackBtn = bottomInspector
+        .querySelectorAll('[data-fleet-attack]')
+        .find((b) => b.dataset.fleetAttack === fleet2.id)!;
+      attackBtn.click();
+      expect(callLog.startFleetAttackPlacement).toEqual([fleet1.id, fleet2.id]);
+      expect(sceneManager.getPendingFleetOrder()?.mode).toBe('fleet_attack');
+
+      hud.dispose();
+    } finally {
+      (globalThis as { document?: unknown }).document = prevDoc;
+      (globalThis as { window?: unknown }).window = prevWin;
+    }
   });
 });

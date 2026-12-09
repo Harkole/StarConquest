@@ -74,7 +74,7 @@ export class SystemSceneManager {
 
   private pendingDeepSpaceBuildType: DeepSpaceStructureId | null = null;
   private pendingFleetOrder: {
-    readonly mode: 'rally' | 'patrol' | 'create_fleet' | 'fleet_patrol';
+    readonly mode: 'rally' | 'patrol' | 'create_fleet' | 'fleet_patrol' | 'fleet_attack';
     readonly dockyardId?: string;
     readonly fleetId?: string;
     readonly stance: FleetStance;
@@ -270,7 +270,7 @@ export class SystemSceneManager {
   }
 
   public getPendingFleetOrder(): {
-    readonly mode: 'rally' | 'patrol' | 'create_fleet' | 'fleet_patrol';
+    readonly mode: 'rally' | 'patrol' | 'create_fleet' | 'fleet_patrol' | 'fleet_attack';
     readonly dockyardId?: string;
     readonly fleetId?: string;
     readonly waypointCount: number;
@@ -305,6 +305,18 @@ export class SystemSceneManager {
     const fleet = this.simAdapter.simulation.getFleetById(fleetId);
     this.pendingFleetOrder = {
       mode: 'fleet_patrol',
+      fleetId,
+      stance: fleet?.stance ?? 'aggressive',
+      collectedWaypoints: [],
+    };
+    this.notifySelectionChanged();
+  }
+
+  public startFleetAttackPlacement(fleetId: string): void {
+    this.startDeepSpacePlacement(null);
+    const fleet = this.simAdapter.simulation.getFleetById(fleetId);
+    this.pendingFleetOrder = {
+      mode: 'fleet_attack',
       fleetId,
       stance: fleet?.stance ?? 'aggressive',
       collectedWaypoints: [],
@@ -942,24 +954,109 @@ export class SystemSceneManager {
     return null;
   }
 
+  private pickHostileAttackTarget(raycaster: THREE.Raycaster): {
+    readonly targetPosition: { readonly x: number; readonly z: number };
+    readonly targetLabel: string;
+    readonly targetEntityId?: string;
+  } | null {
+    const view = this.simAdapter.simulation.getPlayerSystemView(
+      this.simAdapter.localPlayerId,
+      this.activeSystem.id,
+    );
+
+    const pickedShipId = this.combatFleetRenderer.pickCombatShip(raycaster);
+    if (pickedShipId) {
+      const ship = view.combatShips.find((s) => s.id === pickedShipId);
+      if (ship && ship.ownerId !== this.simAdapter.localPlayerId) {
+        return {
+          targetPosition: ship.position,
+          targetLabel: SHIP_CLASSES[ship.shipClassId].displayName,
+          targetEntityId: ship.id,
+        };
+      }
+    }
+
+    const pickedDsId = this.pickDeepSpaceStructure(raycaster);
+    if (pickedDsId) {
+      const dsEntry = view.deepSpaceStructures.find(
+        (item) => (item.kind === 'live' ? item.structure.id : item.id) === pickedDsId,
+      );
+      if (dsEntry) {
+        const ds = dsEntry.kind === 'live' ? dsEntry.structure : dsEntry;
+        if (ds.ownerId !== this.simAdapter.localPlayerId) {
+          return {
+            targetPosition: ds.position,
+            targetLabel: DEEP_SPACE_STRUCTURES[ds.structureId].displayName,
+            targetEntityId: dsEntry.kind === 'live' ? dsEntry.structure.id : undefined,
+          };
+        }
+      }
+    }
+
+    for (const handle of this.planetHandles) {
+      const pickedOrbital = handle.pickOrbitalStructure(raycaster);
+      if (pickedOrbital) {
+        const planetView = view.planets.find(
+          (p) => p.planet.id === handle.planet.id,
+        );
+        const structEntry = planetView?.structures.find(
+          (item) =>
+            (item.kind === 'live' ? item.structure.id : item.id) ===
+            pickedOrbital.structureId,
+        );
+        if (structEntry) {
+          const s =
+            structEntry.kind === 'live' ? structEntry.structure : structEntry;
+          if (s.ownerId !== this.simAdapter.localPlayerId) {
+            return {
+              targetPosition: {
+                x: pickedOrbital.worldPosition.x,
+                z: pickedOrbital.worldPosition.z,
+              },
+              targetLabel: ORBITAL_STRUCTURES[s.structureId].displayName,
+              targetEntityId:
+                structEntry.kind === 'live' ? structEntry.structure.id : undefined,
+            };
+          }
+        }
+      }
+    }
+
+    const pickedHarvesterId = this.harvesterRenderer.pickHarvester(raycaster);
+    if (pickedHarvesterId) {
+      const harvester = view.harvesters.find((h) => h.id === pickedHarvesterId);
+      if (harvester && harvester.ownerId !== this.simAdapter.localPlayerId) {
+        return {
+          targetPosition: harvester.position,
+          targetLabel: 'Harvester',
+          targetEntityId: harvester.id,
+        };
+      }
+    }
+
+    return null;
+  }
+
   private issueFleetAttackOrder(
     targetPosition: { readonly x: number; readonly z: number },
     targetLabel: string,
     targetEntityId?: string,
+    fleetIdOverride?: string,
   ): void {
-    if (!this.selectedFleetId) {
+    const fleetId = fleetIdOverride ?? this.selectedFleetId;
+    if (!fleetId) {
       return;
     }
     const pos = { x: Math.round(targetPosition.x), z: Math.round(targetPosition.z) };
     const res = this.simAdapter.submitPlayerCommand({
       type: 'ORDER_FLEET_ATTACK',
       playerId: this.simAdapter.localPlayerId,
-      fleetId: this.selectedFleetId,
+      fleetId,
       targetSystemId: this.activeSystem.id,
       targetPosition: pos,
       targetEntityId,
     });
-    const fleet = this.simAdapter.simulation.getFleetById(this.selectedFleetId);
+    const fleet = this.simAdapter.simulation.getFleetById(fleetId);
     this.notifyPlacementResult(
       res.ok
         ? `${fleet?.name ?? 'Fleet'} attacking ${targetLabel} at (${pos.x}, ${pos.z}).`
@@ -1025,115 +1122,59 @@ export class SystemSceneManager {
     const onPointerUp = (e: PointerEvent): void => {
       if (e.button === 2) {
         const rightMoveDist = Math.hypot(e.clientX - rightDownX, e.clientY - rightDownY);
-        if (rightMoveDist <= 5 && this.selectedFleetId) {
-          const rect = canvasElement.getBoundingClientRect();
-          const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-          const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-          this.raycaster.setFromCamera(
-            new THREE.Vector2(ndcX, ndcY),
-            this.cameraController.camera,
-          );
-
-          const view = this.simAdapter.simulation.getPlayerSystemView(
-            this.simAdapter.localPlayerId,
-            this.activeSystem.id,
-          );
-
-          const pickedShipId = this.combatFleetRenderer.pickCombatShip(this.raycaster);
-          if (pickedShipId) {
-            const ship = view.combatShips.find((s) => s.id === pickedShipId);
-            if (ship && ship.ownerId !== this.simAdapter.localPlayerId) {
-              this.issueFleetAttackOrder(
-                ship.position,
-                SHIP_CLASSES[ship.shipClassId].displayName,
-                ship.id,
-              );
-              return;
-            }
-          }
-
-          const pickedDsId = this.pickDeepSpaceStructure(this.raycaster);
-          if (pickedDsId) {
-            const dsEntry = view.deepSpaceStructures.find(
-              (item) => (item.kind === 'live' ? item.structure.id : item.id) === pickedDsId,
-            );
-            if (dsEntry) {
-              const ds = dsEntry.kind === 'live' ? dsEntry.structure : dsEntry;
-              if (ds.ownerId !== this.simAdapter.localPlayerId) {
-                this.issueFleetAttackOrder(
-                  ds.position,
-                  DEEP_SPACE_STRUCTURES[ds.structureId].displayName,
-                  dsEntry.kind === 'live' ? dsEntry.structure.id : undefined,
-                );
-                return;
-              }
-            }
-          }
-
-          for (const handle of this.planetHandles) {
-            const pickedOrbital = handle.pickOrbitalStructure(this.raycaster);
-            if (pickedOrbital) {
-              const planetView = view.planets.find(
-                (p) => p.planet.id === handle.planet.id,
-              );
-              const structEntry = planetView?.structures.find(
-                (item) =>
-                  (item.kind === 'live' ? item.structure.id : item.id) ===
-                  pickedOrbital.structureId,
-              );
-              if (structEntry) {
-                const s =
-                  structEntry.kind === 'live' ? structEntry.structure : structEntry;
-                if (s.ownerId !== this.simAdapter.localPlayerId) {
-                  this.issueFleetAttackOrder(
-                    {
-                      x: pickedOrbital.worldPosition.x,
-                      z: pickedOrbital.worldPosition.z,
-                    },
-                    ORBITAL_STRUCTURES[s.structureId].displayName,
-                    structEntry.kind === 'live' ? structEntry.structure.id : undefined,
-                  );
-                  return;
-                }
-              }
-            }
-          }
-
-          const pickedHarvesterId = this.harvesterRenderer.pickHarvester(this.raycaster);
-          if (pickedHarvesterId) {
-            const harvester = view.harvesters.find((h) => h.id === pickedHarvesterId);
-            if (harvester && harvester.ownerId !== this.simAdapter.localPlayerId) {
-              this.issueFleetAttackOrder(
-                harvester.position,
-                'Harvester',
-                harvester.id,
-              );
-              return;
-            }
-          }
-
-          const pickedWh = this.pickWormhole(this.raycaster);
-          if (pickedWh) {
-            this.orderSelectedFleetThroughWormhole(pickedWh.wormholeId);
+        if (rightMoveDist <= 5) {
+          if (this.pendingDeepSpaceBuildType !== null) {
+            this.startDeepSpacePlacement(null);
+            this.notifyPlacementResult('Cancelled deep-space placement mode.', false);
             return;
           }
-
-          if (this.raycaster.ray.intersectPlane(this.orbitalPlane, hitPoint)) {
-            const pos = { x: Math.round(hitPoint.x), z: Math.round(hitPoint.z) };
-            const res = this.simAdapter.submitPlayerCommand({
-              type: 'ORDER_FLEET_MOVE',
-              playerId: this.simAdapter.localPlayerId,
-              fleetId: this.selectedFleetId,
-              targetSystemId: this.activeSystem.id,
-              targetPosition: pos,
-            });
-            const fleet = this.simAdapter.simulation.getFleetById(this.selectedFleetId);
-            this.notifyPlacementResult(
-              res.ok
-                ? `${fleet?.name ?? 'Fleet'} moving to (${pos.x}, ${pos.z}) in ${this.activeSystem.name}.`
-                : `Cannot move fleet: ${res.reason}`,
-              res.ok,
+          if (this.pendingFleetOrder !== null) {
+            this.cancelFleetOrderPlacement();
+            this.notifyPlacementResult('Cancelled fleet order placement.', false);
+            return;
+          }
+          if (this.selectedFleetId) {
+            const rect = canvasElement.getBoundingClientRect();
+            const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+            const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+            this.raycaster.setFromCamera(
+              new THREE.Vector2(ndcX, ndcY),
+              this.cameraController.camera,
             );
+
+            const hostileTarget = this.pickHostileAttackTarget(this.raycaster);
+            if (hostileTarget) {
+              this.issueFleetAttackOrder(
+                hostileTarget.targetPosition,
+                hostileTarget.targetLabel,
+                hostileTarget.targetEntityId,
+              );
+              return;
+            }
+
+            const pickedWh = this.pickWormhole(this.raycaster);
+            if (pickedWh) {
+              this.orderSelectedFleetThroughWormhole(pickedWh.wormholeId);
+              return;
+            }
+
+            if (this.raycaster.ray.intersectPlane(this.orbitalPlane, hitPoint)) {
+              const pos = { x: Math.round(hitPoint.x), z: Math.round(hitPoint.z) };
+              const res = this.simAdapter.submitPlayerCommand({
+                type: 'ORDER_FLEET_MOVE',
+                playerId: this.simAdapter.localPlayerId,
+                fleetId: this.selectedFleetId,
+                targetSystemId: this.activeSystem.id,
+                targetPosition: pos,
+              });
+              const fleet = this.simAdapter.simulation.getFleetById(this.selectedFleetId);
+              this.notifyPlacementResult(
+                res.ok
+                  ? `${fleet?.name ?? 'Fleet'} moving to (${pos.x}, ${pos.z}) in ${this.activeSystem.name}.`
+                  : `Cannot move fleet: ${res.reason}`,
+                res.ok,
+              );
+            }
           }
         }
         return;
@@ -1156,11 +1197,37 @@ export class SystemSceneManager {
         this.cameraController.camera,
       );
 
-      // 0a. If in Fleet Order Placement Mode (Create Fleet, Fleet Patrol, or Dockyard Rally/Patrol)
+      // 0a. If in Fleet Order Placement Mode (Create Fleet, Fleet Patrol, Fleet Attack, or Dockyard Rally/Patrol)
       if (this.pendingFleetOrder) {
+        const order = this.pendingFleetOrder;
+        if (order.mode === 'fleet_attack' && order.fleetId) {
+          const hostileTarget = this.pickHostileAttackTarget(this.raycaster);
+          if (hostileTarget) {
+            this.issueFleetAttackOrder(
+              hostileTarget.targetPosition,
+              hostileTarget.targetLabel,
+              hostileTarget.targetEntityId,
+              order.fleetId,
+            );
+            this.pendingFleetOrder = null;
+            this.notifySelectionChanged();
+            return;
+          }
+          if (this.raycaster.ray.intersectPlane(this.orbitalPlane, hitPoint)) {
+            const pos = { x: Math.round(hitPoint.x), z: Math.round(hitPoint.z) };
+            this.issueFleetAttackOrder(
+              pos,
+              `position (${pos.x}, ${pos.z})`,
+              undefined,
+              order.fleetId,
+            );
+            this.pendingFleetOrder = null;
+            this.notifySelectionChanged();
+          }
+          return;
+        }
         if (this.raycaster.ray.intersectPlane(this.orbitalPlane, hitPoint)) {
           const pos = { x: Math.round(hitPoint.x), z: Math.round(hitPoint.z) };
-          const order = this.pendingFleetOrder;
           if (order.mode === 'create_fleet') {
             const res = this.simAdapter.submitPlayerCommand({
               type: 'CREATE_FLEET',

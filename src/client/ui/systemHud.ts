@@ -50,7 +50,11 @@ import {
   renderMatchOutcomeOverlayHtml,
   renderPauseMenuOverlayHtml,
 } from './matchOverlaysView.ts';
-import { buildTopBarModel, mountTopBar } from './topBarView.ts';
+import {
+  buildTopBarModel,
+  mountTopBar,
+  SIM_SPEED_STEPS,
+} from './topBarView.ts';
 import { TutorialController } from './tutorialController.ts';
 import { buildOrbitalSlotPills } from './orbitalSlotDisplay.ts';
 import type { TutorialUiContext } from '../../shared/sim/tutorialSteps.ts';
@@ -485,7 +489,7 @@ export function mountSystemHud(
           } else {
             sceneManager.startDeepSpacePlacement(dsId);
             const cfg = DEEP_SPACE_STRUCTURES[dsId];
-            statusBannerMessage = `Placement active: click any free location in 3D space to deploy ${cfg.displayName} (press Esc to cancel).`;
+            statusBannerMessage = `Placement active: click any free location in 3D space to deploy ${cfg.displayName} (Right-click or Esc to cancel).`;
           }
           renderMainPanel();
         });
@@ -861,18 +865,84 @@ export function mountSystemHud(
     if (e.defaultPrevented) {
       return;
     }
+    const isEditable = isEditableKeyboardTarget(e.target);
+    const hasNonShiftModifier = e.ctrlKey || e.metaKey || e.altKey;
+    const appState = currentOverlayState ?? options?.getAppState?.() ?? null;
+    const isInMatch = !appState || appState.kind === 'in_match';
+
     if (
-      (e.key === 'f' || e.key === 'F') &&
-      !e.ctrlKey &&
-      !e.metaKey &&
-      !e.altKey &&
-      !isEditableKeyboardTarget(e.target)
+      (e.key === ',' || e.key === '<' || e.key === '.' || e.key === '>') &&
+      !hasNonShiftModifier &&
+      !isEditable &&
+      isInMatch
+    ) {
+      const currentIdx = SIM_SPEED_STEPS.findIndex(
+        (spd) => spd >= simAdapter.simSpeedMultiplier,
+      );
+      const resolvedIdx =
+        currentIdx === -1 ? SIM_SPEED_STEPS.length - 1 : currentIdx;
+      const delta = e.key === ',' || e.key === '<' ? -1 : 1;
+      const nextIdx = Math.max(
+        0,
+        Math.min(SIM_SPEED_STEPS.length - 1, resolvedIdx + delta),
+      );
+      simAdapter.simSpeedMultiplier = SIM_SPEED_STEPS[nextIdx]!;
+      renderEconomyBar();
+      e.preventDefault?.();
+      return;
+    }
+
+    if (
+      /^[1-9]$/.test(e.key) &&
+      !hasNonShiftModifier &&
+      !e.shiftKey &&
+      !isEditable &&
+      isInMatch
     ) {
       if (disbandModalFleetId !== null || mergeModalSourceFleetId !== null) {
         return;
       }
-      const state = currentOverlayState ?? options?.getAppState?.() ?? null;
-      if (state && state.kind !== 'in_match') {
+      syncSimRefs();
+      const fleet = sim.getFleetsForPlayer(playerId)[Number(e.key) - 1];
+      if (fleet) {
+        e.preventDefault?.();
+        sceneManager.selectFleet(fleet.id);
+        renderHarvesterInspector();
+        renderMainPanel();
+      }
+      return;
+    }
+
+    if (
+      e.shiftKey &&
+      (e.key === 'a' || e.key === 'A') &&
+      !hasNonShiftModifier &&
+      !isEditable &&
+      isInMatch
+    ) {
+      if (disbandModalFleetId !== null || mergeModalSourceFleetId !== null) {
+        return;
+      }
+      const selectedFleetId = sceneManager.getSelectedFleetId();
+      if (selectedFleetId !== null) {
+        e.preventDefault?.();
+        sceneManager.startFleetAttackPlacement(selectedFleetId);
+        statusBannerMessage =
+          'Attack mode (Shift+A): Left-click a hostile target to attack, or empty space to Attack-Move (Right-click or Esc to cancel).';
+        renderMainPanel();
+      }
+      return;
+    }
+
+    if (
+      (e.key === 'f' || e.key === 'F') &&
+      !hasNonShiftModifier &&
+      !isEditable
+    ) {
+      if (disbandModalFleetId !== null || mergeModalSourceFleetId !== null) {
+        return;
+      }
+      if (!isInMatch) {
         return;
       }
       if (focusCurrentSelection()) {
@@ -2116,7 +2186,7 @@ export function mountSystemHud(
       ?.addEventListener('click', () => {
         sceneManager.startCreateFleetPlacement(selectedFleetStance, true);
         statusBannerMessage =
-          'Click any point in 3D space (in any star system) to place the new Fleet Rally Point (Esc to cancel).';
+          'Click any point in 3D space (in any star system) to place the new Fleet Rally Point (Right-click or Esc to cancel).';
         renderMainPanel();
       });
 
@@ -2262,6 +2332,19 @@ export function mountSystemHud(
       });
 
     mainBodyEl
+      .querySelectorAll<HTMLButtonElement>('[data-fleet-attack]')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const fId = btn.dataset.fleetAttack;
+          if (!fId) return;
+          sceneManager.startFleetAttackPlacement(fId);
+          statusBannerMessage =
+            'Attack mode (Shift+A): Left-click a hostile target to attack, or empty space to Attack-Move (Right-click or Esc to cancel).';
+          renderMainPanel();
+        });
+      });
+
+    mainBodyEl
       .querySelectorAll<HTMLButtonElement>('[data-fleet-patrol]')
       .forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -2269,7 +2352,7 @@ export function mountSystemHud(
           if (!fId) return;
           sceneManager.startFleetPatrolPlacement(fId);
           statusBannerMessage =
-            'Click 2 points in 3D space to set the Fleet Patrol Route (Esc to cancel).';
+            'Click 2 points in 3D space to set the Fleet Patrol Route (Right-click or Esc to cancel).';
           renderMainPanel();
         });
       });
