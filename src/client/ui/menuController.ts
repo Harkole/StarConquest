@@ -14,6 +14,7 @@ import type {
   WebRTCRoomStatus,
 } from '../net/simAdapter.ts';
 import { WebRTCPeerAdapter } from '../net/webrtcPeerAdapter.ts';
+import { WebSocketSimAdapter } from '../net/wsSimAdapter.ts';
 import { FACTION_PALETTES } from '../renderer/factionColors.ts';
 import {
   SETUP_PRESET_IDS,
@@ -96,8 +97,16 @@ export class MenuController {
     this.onLaunchBattleSimulator = options.onLaunchBattleSimulator;
     this.onBackToMainMenu = options.onBackToMainMenu;
     this.onStartMatch = options.onStartMatch;
+    const configuredServerUrl =
+      typeof import.meta !== 'undefined'
+        ? import.meta.env?.VITE_MULTIPLAYER_SERVER_URL?.trim()
+        : undefined;
     this.createP2PAdapter =
-      options.createP2PAdapter ?? (() => new WebRTCPeerAdapter());
+      options.createP2PAdapter ??
+      (() =>
+        configuredServerUrl
+          ? new WebSocketSimAdapter(configuredServerUrl)
+          : new WebRTCPeerAdapter());
   }
 
   public getDraftSetup(): MatchSetupConfig {
@@ -559,15 +568,46 @@ export class MenuController {
     });
     const draftPreset = MATCH_PRESETS[this.draftSetup.presetId];
 
+    const isWs = roomState?.transportKind === 'websocket';
+    const rttBadge =
+      isWs && roomState?.rttMs !== null && roomState?.rttMs !== undefined
+        ? `<span class="hud-badge">${roomState.rttMs} ms</span>`
+        : '';
+    const manualRowsHtml = isWs
+      ? ''
+      : `
+            <div class="lobby-p2p-row">
+              <button type="button" class="hud-btn" data-action="create-manual-invite">
+                Create Invite Token
+              </button>
+              <input type="text" class="lobby-p2p-input" data-p2p-token-input placeholder="Paste Peer Answer Token" />
+              <button type="button" class="hud-btn" data-action="apply-manual-answer">
+                Apply Answer Token
+              </button>
+            </div>
+            ${manualTokenBox}
+            <div class="menu-help-note">
+              Same machine or browser tabs: share the <strong>${escapeHtmlAttribute(roomCode || 'SC-XXXX')}</strong> Room Code. Across networks: click <strong>Create Invite Token</strong>, send it to your peer, then paste their Answer Token and click <strong>Apply Answer Token</strong>.
+            </div>
+        `;
+    const wsHelpHtml = isWs
+      ? `
+            <div class="menu-help-note">
+              Share the <strong>${escapeHtmlAttribute(roomCode || 'SC-XXXX')}</strong> Room Code with up to 3 friends to join over the dedicated server.
+            </div>
+        `
+      : '';
+
     this.container.innerHTML = `
       <div class="menu-backdrop" data-app-screen="host_room_lobby">
         <div class="menu-panel menu-panel--wide">
           <div class="lobby-drawer-header">
             <div>
-              <div class="hud-label" style="margin-bottom: 2px;">ONLINE P2P MULTIPLAYER (WEBRTC HOST)</div>
+              <div class="hud-label" style="margin-bottom: 2px;">${isWs ? 'ONLINE MULTIPLAYER (DEDICATED SERVER)' : 'ONLINE P2P MULTIPLAYER (WEBRTC HOST)'}</div>
               <h1 class="menu-section-title">Host Online Room</h1>
             </div>
             <div class="hud-btn-row">
+              ${rttBadge}
               <span class="hud-badge">${connectedPeers} / 3 Peers</span>
               <button type="button" class="hud-btn" data-menu-action="back-to-main">
                 Close Room
@@ -584,21 +624,10 @@ export class MenuController {
                   Copy
                 </button>
               </div>
-              <span style="font-size: 0.72rem; color: #94a3b8;">Player-Hosted • Up to 4 Commanders</span>
+              <span style="font-size: 0.72rem; color: #94a3b8;">${isWs ? 'Dedicated Server • Up to 4 Commanders' : 'Player-Hosted • Up to 4 Commanders'}</span>
             </div>
-            <div class="lobby-p2p-row">
-              <button type="button" class="hud-btn" data-action="create-manual-invite">
-                Create Invite Token
-              </button>
-              <input type="text" class="lobby-p2p-input" data-p2p-token-input placeholder="Paste Peer Answer Token" />
-              <button type="button" class="hud-btn" data-action="apply-manual-answer">
-                Apply Answer Token
-              </button>
-            </div>
-            ${manualTokenBox}
-            <div class="menu-help-note">
-              Same machine or browser tabs: share the <strong>${escapeHtmlAttribute(roomCode || 'SC-XXXX')}</strong> Room Code. Across networks: click <strong>Create Invite Token</strong>, send it to your peer, then paste their Answer Token and click <strong>Apply Answer Token</strong>.
-            </div>
+            ${manualRowsHtml}
+            ${wsHelpHtml}
             <div class="lobby-p2p-status" data-p2p-status>${statusText}</div>
           </div>
 
@@ -692,15 +721,50 @@ export class MenuController {
           : `Connected to Room ${roomState.roomCode ?? 'ROOM'}`
         : 'Not Connected';
 
+    const isWs =
+      roomState?.transportKind === 'websocket' ||
+      Boolean(
+        typeof import.meta !== 'undefined' &&
+          import.meta.env?.VITE_MULTIPLAYER_SERVER_URL?.trim(),
+      );
+    const rttBadge =
+      isWs && roomState?.rttMs !== null && roomState?.rttMs !== undefined
+        ? `<span class="hud-badge">${roomState.rttMs} ms</span>`
+        : '';
+    const manualJoinHtml = isWs
+      ? `
+            <div class="menu-help-note">
+              Enter the host's <strong>SC-XXXX</strong> Room Code and click <strong>Join Room</strong> to connect via the dedicated server.
+            </div>
+        `
+      : `
+            <div class="lobby-p2p-row">
+              <input
+                type="text"
+                class="lobby-p2p-input"
+                data-p2p-token-input
+                placeholder="Paste Manual Invite Token from Host"
+              />
+              <button type="button" class="hud-btn" data-action="accept-manual-invite">
+                Accept Invite Token
+              </button>
+            </div>
+            ${manualTokenBox}
+            <div class="menu-help-note">
+              Same machine or browser tabs: enter the host's <strong>SC-XXXX</strong> Room Code and click <strong>Join Room</strong>. Across networks: paste the host's Invite Token, click <strong>Accept Invite Token</strong>, and send back the generated Answer Token.
+            </div>
+        `;
+
     this.container.innerHTML = `
       <div class="menu-backdrop" data-app-screen="join_room_lobby">
         <div class="menu-panel menu-panel--wide">
           <div class="lobby-drawer-header">
             <div>
-              <div class="hud-label" style="margin-bottom: 2px;">ONLINE P2P MULTIPLAYER (WEBRTC PEER)</div>
+              <div class="hud-label" style="margin-bottom: 2px;">${isWs ? 'ONLINE MULTIPLAYER (DEDICATED SERVER)' : 'ONLINE P2P MULTIPLAYER (WEBRTC PEER)'}</div>
               <h1 class="menu-section-title">Join Online Room</h1>
             </div>
             <div class="hud-btn-row">
+              ${rttBadge}
               <span class="hud-badge" data-p2p-room-code>${escapeHtmlAttribute(roomBadgeText)}</span>
               <button type="button" class="hud-btn" data-menu-action="back-to-main">
                 ${leaveLabel}
@@ -722,21 +786,7 @@ export class MenuController {
                 Join Room
               </button>
             </div>
-            <div class="lobby-p2p-row">
-              <input
-                type="text"
-                class="lobby-p2p-input"
-                data-p2p-token-input
-                placeholder="Paste Manual Invite Token from Host"
-              />
-              <button type="button" class="hud-btn" data-action="accept-manual-invite">
-                Accept Invite Token
-              </button>
-            </div>
-            ${manualTokenBox}
-            <div class="menu-help-note">
-              Same machine or browser tabs: enter the host's <strong>SC-XXXX</strong> Room Code and click <strong>Join Room</strong>. Across networks: paste the host's Invite Token, click <strong>Accept Invite Token</strong>, and send back the generated Answer Token.
-            </div>
+            ${manualJoinHtml}
             <div class="lobby-p2p-status" data-p2p-status>${statusText}</div>
           </div>
 

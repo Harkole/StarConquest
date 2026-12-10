@@ -1,6 +1,6 @@
 {
   "name": "star-conquest",
-  "version": "0.13.7",
+  "version": "0.14.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,14 +8,22 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "server:typecheck": "tsc --noEmit -p tsconfig.server.json",
+    "server:build": "tsc --noEmit -p tsconfig.server.json && esbuild src/server/index.ts --bundle --platform=node --format=esm --packages=external --sourcemap --outfile=dist-server/index.mjs",
+    "server:start": "node dist-server/index.mjs",
+    "server:dev": "node --watch src/server/index.ts"
   },
   "dependencies": {
     "postprocessing": "^6.36.0",
-    "three": "^0.170.0"
+    "three": "^0.170.0",
+    "ws": "^8.23.2"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "@types/three": "^0.170.0",
+    "@types/ws": "^8.18.2",
+    "esbuild": "^0.28.2",
     "typescript": "^5.6.3",
     "vite": "^5.4.11",
     "vitest": "^2.1.5"
