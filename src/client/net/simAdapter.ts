@@ -11,7 +11,7 @@ import type { LobbyPeerSlotInfo } from '../../shared/protocol/snapshots.ts';
 import type { CommandResult } from '../../shared/sim/gameSimulation.ts';
 import type { SimulationView } from '../../shared/sim/simulationView.ts';
 
-export type SimAdapterMode = 'local' | 'p2p_host' | 'p2p_client';
+export type SimAdapterMode = 'local' | 'p2p_host' | 'p2p_client' | 'ws_client';
 
 export interface ClientSimAdapter {
   readonly mode: SimAdapterMode;
@@ -48,6 +48,8 @@ export interface WebRTCRoomState {
   readonly slots: readonly LobbyPeerSlotInfo[];
   readonly peers: readonly WebRTCRoomPeerInfo[];
   readonly lastError: string | null;
+  readonly transportKind?: 'webrtc' | 'websocket';
+  readonly rttMs?: number | null;
 }
 
 export interface HostRoomOptions {

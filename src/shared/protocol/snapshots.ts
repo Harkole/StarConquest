@@ -8,6 +8,7 @@ import {
   type AIDifficultyId,
   type MatchPresetId,
   type MatchSetupConfig,
+  type MatchSetupInput,
   type PlayerSlotConfig,
 } from '../config/index.ts';
 import type { PlayerSystemView } from '../sim/playerIntel.ts';
@@ -89,26 +90,26 @@ export type P2PWireMessage =
       readonly result: CommandResult;
     };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function isFiniteNumber(value: unknown): value is number {
+export function isFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
-function isNonEmptyString(value: unknown): value is string {
+export function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0;
 }
 
-function isPlayerSlotId(value: unknown): value is PlayerSlotId {
+export function isPlayerSlotId(value: unknown): value is PlayerSlotId {
   return (
     typeof value === 'string' &&
     (PLAYER_SLOT_IDS as readonly string[]).includes(value)
   );
 }
 
-function isMatchPresetId(value: unknown): value is MatchPresetId {
+export function isMatchPresetId(value: unknown): value is MatchPresetId {
   return typeof value === 'string' && value in MATCH_PRESETS;
 }
 
@@ -153,7 +154,7 @@ function isPlayerSlotConfig(value: unknown): value is PlayerSlotConfig {
   return false;
 }
 
-function isMatchSetupConfig(value: unknown): value is MatchSetupConfig {
+export function isMatchSetupConfig(value: unknown): value is MatchSetupConfig {
   if (!isRecord(value)) {
     return false;
   }
@@ -170,6 +171,41 @@ function isMatchSetupConfig(value: unknown): value is MatchSetupConfig {
     }
   }
   return true;
+}
+
+export function isMatchSetupInput(value: unknown): value is MatchSetupInput {
+  if (!isRecord(value)) {
+    return false;
+  }
+  if (value.presetId !== undefined && !isMatchPresetId(value.presetId)) {
+    return false;
+  }
+  if (
+    value.localPlayerId !== undefined &&
+    !isPlayerSlotId(value.localPlayerId)
+  ) {
+    return false;
+  }
+  if (value.slots !== undefined) {
+    if (!isRecord(value.slots)) {
+      return false;
+    }
+    for (const [key, slotCfg] of Object.entries(value.slots)) {
+      if (!isPlayerSlotId(key)) {
+        return false;
+      }
+      if (slotCfg !== undefined && !isPlayerSlotConfig(slotCfg)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+export function isMatchPresetOrSetupInput(
+  value: unknown,
+): value is MatchPresetId | MatchSetupInput {
+  return isMatchPresetId(value) || isMatchSetupInput(value);
 }
 
 function isPlayerEconomyState(value: unknown): value is PlayerEconomyState {
@@ -318,7 +354,7 @@ export function isStateSnapshot(value: unknown): value is StateSnapshot {
   return true;
 }
 
-function isLobbyPeerSlotInfo(value: unknown): value is LobbyPeerSlotInfo {
+export function isLobbyPeerSlotInfo(value: unknown): value is LobbyPeerSlotInfo {
   if (!isRecord(value)) {
     return false;
   }
@@ -347,7 +383,7 @@ function isWaypoint(
   );
 }
 
-function isGameCommand(value: unknown): value is GameCommand {
+export function isGameCommand(value: unknown): value is GameCommand {
   if (!isRecord(value) || !isPlayerSlotId(value.playerId)) {
     return false;
   }
@@ -468,7 +504,7 @@ function isGameCommand(value: unknown): value is GameCommand {
   }
 }
 
-function isCommandResult(value: unknown): value is CommandResult {
+export function isCommandResult(value: unknown): value is CommandResult {
   if (!isRecord(value)) {
     return false;
   }

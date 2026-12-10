@@ -1,6 +1,6 @@
 # StarConquest Master & Match Server (`src/server/`) — Architecture & Implementation Plan
 
-> **Planning Phase Only**: This document defines the architecture, requirements, protocol, infrastructure, and phased implementation plan for the headless authoritative WebSocket server under `src/server/`. No server code has been written yet.
+> **Implemented (Server + Client `WebSocketSimAdapter` + Docker)**: This document describes the headless authoritative WebSocket server under `src/server/`, the browser `WebSocketSimAdapter` (`src/client/net/wsSimAdapter.ts`), and the Docker container setup (`Dockerfile`, `docker-compose.yml`).
 
 ---
 
@@ -40,13 +40,26 @@ src/
         └── matchRunner.test.ts   # Multi-client command auth, Fog-of-War snapshot isolation, AI slots
 ```
 
-### Build & Script Integration (`package.json`)
-- Add `ws` (and `@types/ws`) as server dependencies.
-- Keep `npm run build` (`tsc --noEmit && vite build`) building the browser client cleanly without bundling `src/server/`.
-- Add dedicated server scripts:
-  - `npm run server:dev` — Run `src/server/index.ts` locally on `ws://localhost:8080`.
-  - `npm run server:build` — Compile `src/server/` to `dist-server/` via a dedicated `tsconfig.server.json`.
-  - `npm run server:start` — Run `node dist-server/server/index.js` in production.
+### Build, Scripts & Docker Container (`package.json`, `Dockerfile`, `docker-compose.yml`)
+- `ws` (runtime) and `@types/ws`, `@types/node`, `esbuild` (dev) are installed in `package.json`.
+- `npm run build` (`tsc --noEmit && vite build`) builds the browser client cleanly while `tsconfig.json` excludes `src/server`.
+- Dedicated server scripts:
+  - `npm run server:typecheck` — Strict TypeScript check via `tsconfig.server.json`.
+  - `npm run server:build` — Typecheck + bundle `src/server/index.ts` to `dist-server/index.mjs` via `esbuild`.
+  - `npm run server:start` — Run `node dist-server/index.mjs`.
+  - `npm run server:dev` — Run `node --watch src/server/index.ts` locally on `ws://localhost:8080`.
+- **Docker**: Multi-stage `Dockerfile` (`node:22-alpine`, non-root `node` user, `HEALTHCHECK` on `/healthz`, `EXPOSE 8080`) + `docker-compose.yml` (maps `127.0.0.1:8090:8080` and defaults `ALLOWED_ORIGINS=https://harkole.github.io,http://localhost:5173`), designed to sit behind Caddy TLS (`wss://adhc.serveminecraft.net/starconquest` on `TCP 443` → `127.0.0.1:8090`) without disturbing the existing service on `localhost:8088`:
+  ```caddyfile
+  adhc.serveminecraft.net {
+      handle_path /starconquest* {
+          reverse_proxy 127.0.0.1:8090
+      }
+
+      handle {
+          reverse_proxy localhost:8088
+      }
+  }
+  ```
 
 ---
 

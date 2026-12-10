@@ -259,8 +259,8 @@ flowchart TD
         HB <-->|WebRTC DataChannels| P3["Client Player 3 Browser"]
         HB <-->|WebRTC DataChannels| P4["Client Player 4 Browser"]
     end
-    subgraph Mode3["3. Optional Headless Host (Future)"]
-        NS["Node.js Headless Host<br/>(Runs Shared Sim Core)"] <-->|WebSockets| C1["Up to 4 Player Browsers"]
+    subgraph Mode3["3. Dedicated Headless Host (Implemented — Docker / Node.js)"]
+        NS["Node.js Headless Host (src/server/)<br/>(Runs Shared Sim Core + AI Bots)"] <-->|"WebSockets (ws:// / wss:// via Caddy)"| C1["Up to 4 Player Browsers (WebSocketSimAdapter)"]
     end
 ```
 
@@ -272,8 +272,10 @@ flowchart TD
    * Up to 3 other human players join peer-to-peer using a short **Room Code** (`SC-XXXX` via `BroadcastChannelSignalingTransport` for same-browser tabs or copy-paste manual SDP/ICE signal tokens for cross-network play) over reliable ordered **WebRTC DataChannels** (`starconquest-p2p`), with any remaining slots filled by AI bots running on the host or left as empty colonizable sectors.
    * The host broadcasts per-player Fog-of-War `StateSnapshot` packets (`src/shared/protocol/snapshots.ts`) at 20 Hz, and peer clients render via `SnapshotSimulationView` (`src/shared/sim/snapshotSimulationView.ts`) while submitting validated `GameCommand` packets back to the host.
    * Eliminates the need to run or pay for dedicated game simulation servers while keeping latency smooth for macro-focused RTS controls.
-3. **Optional Dedicated Headless Host (`src/server/` — Planned, see [docs/master-server.md](./docs/master-server.md))**:
-   * Because `src/shared/sim` has no browser dependencies, it can also be wrapped in a lightweight Node.js WebSocket server (`src/server/`, not yet created) for reliable `TCP 443` (`wss://`) connections, `SC-XXXX` matchmaking, and mid-game reconnects.
+3. **Dedicated Headless Host (`src/server/` — Implemented, see [docs/master-server.md](./docs/master-server.md))**:
+   * `src/server/` wraps `GameSimulation` and `StandardAIBot` in a lightweight Node.js + `ws` WebSocket server (`Dockerfile`, `docker-compose.yml`, `tsconfig.server.json`), listening on `PORT=8080` behind TLS termination (e.g., Caddy `wss://` on `TCP 443`).
+   * Supports `SC-XXXX` room codes, `hostToken` lobby controls, `sessionToken` mid-match reconnects, `GET /healthz` readiness checks, origin allowlisting (`ALLOWED_ORIGINS`), and per-player Fog-of-War `StateSnapshot` broadcasts at 20 Hz.
+   * When `VITE_MULTIPLAYER_SERVER_URL` is set, the browser client (`WebSocketSimAdapter` in `src/client/net/wsSimAdapter.ts`) connects directly over WebSockets instead of WebRTC P2P.
 
 ---
 
@@ -311,6 +313,9 @@ All balance numbers live in `src/shared/config/` for rapid tuning and headless t
 * `npm run dev` — Start the Vite development server at `http://localhost:5173` (`base: '/'`).
 * `npm run build` — Run strict TypeScript typechecking (`tsc --noEmit`) and bundle for production (`vite build`, using `base: '/StarConquest/'` in `vite.config.ts` for GitHub Pages static asset resolution).
 * `npm test` — Execute the Vitest unit and balance invariant test suite (`vitest run`).
+* `npm run server:build` — Typecheck (`tsc --noEmit -p tsconfig.server.json`) and bundle `src/server/index.ts` to `dist-server/index.mjs` via `esbuild`.
+* `npm run server:start` — Run the bundled headless multiplayer server (`node dist-server/index.mjs` on `PORT=8080`).
+* `docker compose up --build` — Build and run the production `node:22-alpine` headless server container on port `8080`.
 
 ### Git Branching & Pull Request Rules
 * **Focused Topic Branches**: All new work must be done on a dedicated branch named after the specific feature, bug, or task being worked on:
@@ -344,4 +349,3 @@ All balance numbers live in `src/shared/config/` for rapid tuning and headless t
    * Add additional `"ambient"` and `"combat"` tracks for playlist variety.
 3. **Future Enhancements**
    * **Planet Layout Randomization**: Randomize secondary Small and Medium planet positions/configurations per match while keeping starter balance fair.
-   * **Optional Dedicated Headless Host (`src/server/`)**: Wrap `src/shared/sim` and `src/shared/ai` in a lightweight Node.js WebSocket server if public matchmaking or dedicated rooms are needed later.
