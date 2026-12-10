@@ -30,12 +30,12 @@ To deliver high-end space visuals in the browser while supporting both **instant
 * **UI Overlay**: Decoupled HTML/CSS/TypeScript tactical HUD layered over the Three.js canvas (keeping 2D UI crisp and separated from 3D WebGL passes).
 * **Networking & Multiplayer**: **Transport-Agnostic Authoritative Simulation** supporting:
   1. **Purely Local Execution (`LocalSimAdapter`)**: Runs 100% inside the user's browser main thread (with optional Web Worker support in future) with zero network/server dependency for single-player vs. AI matches.
-  2. **Player-Hosted P2P (`WebRTCPeerAdapter` — Planned)**: One player's browser acts as the authoritative listen-server host and up to 3 other players connect peer-to-peer via **WebRTC DataChannels** using room codes (no dedicated game servers required).
-  3. **Optional Headless Host (`WebSocketAdapter` — Planned)**: Because the simulation has zero browser/DOM imports, it remains ready to wrap in a headless Node.js server in the future if ever needed.
+  2. **Player-Hosted P2P (`WebRTCPeerAdapter` — Implemented)**: One player's browser acts as the authoritative listen-server host and up to 3 other players connect peer-to-peer via **WebRTC DataChannels** using room codes (no dedicated game servers required). Used when `VITE_MULTIPLAYER_SERVER_URL` is unset.
+  3. **Dedicated Headless Host (`WebSocketSimAdapter` + `src/server/` — Implemented)**: A Node.js + `ws` server (Docker container, `wss://` behind Caddy TLS) wraps `src/shared/sim` + `src/shared/ai`, with `SC-XXXX` rooms, `sessionToken` reconnects, and per-player Fog-of-War snapshots. Used when `VITE_MULTIPLAYER_SERVER_URL` is set. See [docs/master-server.md](./docs/master-server.md).
 
 ---
 
-## 2. Local AI + Player-Hosted P2P Architecture
+## 2. Local AI + P2P + Dedicated-Server Architecture
 
 The codebase must strictly separate **Game Simulation** from **Rendering & Transport** so the game can run purely locally against AI bots or online via P2P with up to 4 humans without duplicating logic:
 
@@ -51,13 +51,13 @@ src/
 │   ├── shaders/         # Custom GLSL vertex/fragment shaders (clouds, atmosphere, lava, wormholes)
 │   ├── audio/           # Dynamic HTMLAudioElement music player (planned Web Audio API SFX)
 │   ├── ui/              # HUD, orbital slot ring builder, fleet command panel, match lobby, guided tutorial coach
-│   └── net/             # Transport adapters: LocalSimAdapter (live) & WebRTCPeerAdapter (planned)
-└── server/              # (Planned future) Headless Node.js host wrapping src/shared/sim + src/shared/ai
+│   └── net/             # Transport adapters: LocalSimAdapter, WebRTCPeerAdapter, WebSocketSimAdapter (all live)
+└── server/              # Headless Node.js + ws host wrapping src/shared/sim + src/shared/ai (zero DOM/Three.js imports; built via tsconfig.server.json + esbuild)
 ```
 
 ### Architectural Invariants
 1. **Purely Local AI Matches**: Single-player vs. AI matches must execute 100% locally in the user's browser with zero external server dependency.
-2. **Player-Hosted P2P Multiplayer**: In online matches, the hosting player's browser runs the authoritative `src/shared/sim` loop (plus any AI bot slots) and exchanges `GameCommand` and `StateSnapshot` packets with up to 3 connected peers over WebRTC DataChannels.
+2. **Online Multiplayer (P2P or Dedicated Server)**: In P2P online matches, the hosting player's browser runs the authoritative `src/shared/sim` loop (plus any AI bot slots) and exchanges `GameCommand` and `StateSnapshot` packets with up to 3 connected peers over WebRTC DataChannels. In dedicated-server matches, `src/server/` runs the authoritative loop and the server validates every `player_command.playerId` against the connection's authenticated slot. `src/server/` and `src/shared/` must never import DOM/Three.js; `src/client/` must never use Node globals.
 3. **No Game Logic in the Renderer**: `src/client/renderer/` and `src/client/ui/` render state snapshots/interpolations and emit `GameCommand` objects. They must never directly mutate authoritative health, resources, or ship positions.
 4. **Unified Player & AI Command Interface**: Human players (local or remote P2P peers) and AI Bots (`src/shared/ai/`) interact with the simulation exclusively by submitting valid `GameCommand` actions (e.g., `BUILD_ORBITAL_STRUCTURE`, `BUILD_DEEP_SPACE_STRUCTURE`, `QUEUE_SHIP`, `CREATE_FLEET`, `UPDATE_FLEET_TEMPLATE`, `ORDER_FLEET_MOVE`, `SET_FLEET_STANCE`).
 5. **Any Slot Can Be Human or AI**: Every 4-player match supports any mix of Human and AI players (e.g., 1 Human + 3 AI locally, or 2 Humans P2P + 2 AI run by the host).

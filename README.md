@@ -181,7 +181,7 @@ flowchart LR
 
 ## 7. Match Modes, Pre-Match Lobby & AI Opponents
 
-Through the **Main Menu** (3×2 action grid: `Guided Tutorial`, `Start Single Player`, `Host Online Room`, `Join Online Room`, `Battle Simulator`, and GitHub Issues `Feedback`) and pre-match setup screens (`src/client/ui/menuController.ts`, with P2P room and KOTH helpers in `src/client/ui/lobbyController.ts`), players can launch the **Guided Tutorial** or **Battle Simulator** directly, configure Single Player Skirmish (enforcing one exclusive Human slot that swaps the previous Human sector to an AI Bot), or host/join a 4-player WebRTC P2P room across four presets defined in `src/shared/config/presets.ts`, assign slots to **Human**, **AI Bot** (`Cadet`, `Standard`, or `Admiral` profiles in `src/shared/config/aiProfiles.ts`), or **Empty Sector** (whose starter system and wormhole remain open with an unclaimed 10-slot Large Homeworld colonizable via a 1-slot `Planetary Outpost`), and manage active matches via the **`PauseMenu`** (`Menu (Esc)` / `Escape`, pausing local single-player ticks while keeping P2P multiplayer running) and centered **`MatchOutcome`** (`VICTORY` / `DEFEAT` with `Rematch` and `Return to Main Menu`) overlays (`src/client/ui/matchOverlaysView.ts`):
+Through the **Main Menu** (3×2 action grid: `Guided Tutorial`, `Start Single Player`, `Host Online Room`, `Join Online Room`, `Battle Simulator`, and GitHub Issues `Feedback`) and pre-match setup screens (`src/client/ui/menuController.ts`, with P2P room and KOTH helpers in `src/client/ui/lobbyController.ts`), players can launch the **Guided Tutorial** or **Battle Simulator** directly, configure Single Player Skirmish (enforcing one exclusive Human slot that swaps the previous Human sector to an AI Bot), or host/join a 4-player online room (**dedicated-server WebSocket room** when `VITE_MULTIPLAYER_SERVER_URL` is set at build time, otherwise WebRTC P2P) across four presets defined in `src/shared/config/presets.ts`, assign slots to **Human**, **AI Bot** (`Cadet`, `Standard`, or `Admiral` profiles in `src/shared/config/aiProfiles.ts`), or **Empty Sector** (whose starter system and wormhole remain open with an unclaimed 10-slot Large Homeworld colonizable via a 1-slot `Planetary Outpost`), and manage active matches via the **`PauseMenu`** (`Menu (Esc)` / `Escape`, pausing local single-player ticks while keeping online multiplayer running) and centered **`MatchOutcome`** (`VICTORY` / `DEFEAT` with `Rematch` and `Return to Main Menu`) overlays (`src/client/ui/matchOverlaysView.ts`):
 
 1. **Guided Tutorial (10–15 Minutes)**
    * **Setup**: 1 Human (`player_1`) vs. 1 `Cadet` AI (`player_2`) with 2 Empty Sectors (`player_3`, `player_4`). The `Cadet` AI stays defensive in its home system until the player attacks or invades.
@@ -239,7 +239,7 @@ A core goal of **StarConquest** is delivering rich, atmospheric 2.5D/3D space vi
 
 ---
 
-## 9. Technical Architecture, Local AI & P2P Multiplayer
+## 9. Technical Architecture, Local AI, P2P & Dedicated-Server Multiplayer
 
 ### Tech Stack
 * **Language & Tooling**: **TypeScript (Strict Mode)** + **Vite** (HMR & GLSL shader bundling) + **Vitest** (unit & headless balance tests).
@@ -275,7 +275,9 @@ flowchart TD
 3. **Dedicated Headless Host (`src/server/` — Implemented, see [docs/master-server.md](./docs/master-server.md))**:
    * `src/server/` wraps `GameSimulation` and `StandardAIBot` in a lightweight Node.js + `ws` WebSocket server (`Dockerfile`, `docker-compose.yml`, `tsconfig.server.json`), listening on `PORT=8080` behind TLS termination (e.g., Caddy `wss://` on `TCP 443`).
    * Supports `SC-XXXX` room codes, `hostToken` lobby controls, `sessionToken` mid-match reconnects, `GET /healthz` readiness checks, origin allowlisting (`ALLOWED_ORIGINS`), and per-player Fog-of-War `StateSnapshot` broadcasts at 20 Hz.
-   * When `VITE_MULTIPLAYER_SERVER_URL` is set, the browser client (`WebSocketSimAdapter` in `src/client/net/wsSimAdapter.ts`) connects directly over WebSockets instead of WebRTC P2P.
+   * When `VITE_MULTIPLAYER_SERVER_URL` is set at build time, `MenuController` creates a `WebSocketSimAdapter` (`src/client/net/wsSimAdapter.ts`, `mode: 'ws_client'`, `transportKind: 'websocket'`) instead of `WebRTCPeerAdapter`: the Host/Join lobbies show `ONLINE MULTIPLAYER (DEDICATED SERVER)`, a live RTT badge (`rttMs`), and hide the manual Invite/Answer token rows. Unset, the client falls back to WebRTC P2P. GitHub Actions defaults the variable to `wss://adhc.serveminecraft.net/starconquest` (overridable via repo variable `VITE_MULTIPLAYER_SERVER_URL`).
+   * Server env vars (defaults): `PORT=8080`, `HOST=0.0.0.0`, `ALLOWED_ORIGINS` (comma-separated; empty = no origin check), `MAX_ROOMS=50`, `SNAPSHOT_HZ=20`, `SIM_TICK_HZ=20`, `MAX_PAYLOAD_BYTES=16384`, `MAX_COMMANDS_PER_SEC=30`, `IDLE_LOBBY_TTL_MS=600000`, `FINISHED_MATCH_TTL_MS=300000` (`src/server/config.ts`). The server validates every `player_command.playerId` against the connection's authenticated slot to prevent spoofing.
+   * Production deployment: `docker-compose.yml` binds `127.0.0.1:8090 -> 8080`; Caddy `handle_path /starconquest*` reverse-proxies `wss://adhc.serveminecraft.net/starconquest` to it (see [docs/master-server.md](./docs/master-server.md)).
 
 ---
 
@@ -309,10 +311,12 @@ All balance numbers live in `src/shared/config/` for rapid tuning and headless t
 ## 11. Development, Build Commands & Git Workflow
 
 ### Project Commands
-* `npm install` — Install dependencies (`three`, `postprocessing`, `vite`, `vitest`, `typescript`).
+* `npm install` — Install dependencies (`three`, `postprocessing`, `ws`, `vite`, `vitest`, `typescript`, `esbuild`).
 * `npm run dev` — Start the Vite development server at `http://localhost:5173` (`base: '/'`).
 * `npm run build` — Run strict TypeScript typechecking (`tsc --noEmit`) and bundle for production (`vite build`, using `base: '/StarConquest/'` in `vite.config.ts` for GitHub Pages static asset resolution).
 * `npm test` — Execute the Vitest unit and balance invariant test suite (`vitest run`).
+* `npm run server:typecheck` — Strict typecheck of `src/server/` via `tsconfig.server.json` (`tsconfig.json` excludes `src/server`).
+* `npm run server:dev` — Run `node --watch src/server/index.ts` on `ws://localhost:8080`.
 * `npm run server:build` — Typecheck (`tsc --noEmit -p tsconfig.server.json`) and bundle `src/server/index.ts` to `dist-server/index.mjs` via `esbuild`.
 * `npm run server:start` — Run the bundled headless multiplayer server (`node dist-server/index.mjs` on `PORT=8080`).
 * `docker compose up --build` — Build and run the production `node:22-alpine` headless server container on port `8080`.
@@ -330,13 +334,10 @@ All balance numbers live in `src/shared/config/` for rapid tuning and headless t
 ## 12. Feature Roadmap & Future Work
 
 ### Known Bugs
-* **CRITICAL — P2P Online Multiplayer Only Works Locally (`127.0.0.1` / `BroadcastChannel` Scope) & Needs Room Help / Port Guidance**:
-  * **Root Cause**: Room-code signaling (`BroadcastChannelSignalingTransport`) only works across tabs on the same local machine/origin, and manual SDP/ICE tokens can fail across strict NATs or incomplete ICE gathering. Cross-machine `SC-XXXX` room codes require a lightweight signaling/master server to broker initial offers/answers, plus TURN relay fallback for Symmetric NATs.
-  * **Firewall & Port Requirements**:
-    * *Player machines*: WebRTC uses random ephemeral UDP ports rather than a single fixed game port. Allow **outbound UDP `19302`** (for `stun:stun.l.google.com:19302`) and **outbound/ephemeral UDP `49152–65535`** (or `1024–65535`) for ICE hole-punching. Manual static router port forwarding usually does not help because the ephemeral port changes per session.
-    * *Signaling / Master Server (for cross-network `SC-XXXX` room codes)*: Open **inbound `TCP 443`** (`wss://` WebSocket over TLS, or a custom port such as `8080`) on the signaling server only; players connect outbound with zero router changes.
-    * *Optional TURN Relay (for Symmetric NAT / strict corporate firewalls)*: Open **inbound `UDP/TCP 3478`**, **`TCP 5349` / `443`** (TURNS), and **`UDP 49152–65535`** on the TURN server.
-  * **Lobby "Creating Room" Help & Troubleshooting Needed**: The Pre-Match Lobby (`src/client/ui/lobbyController.ts`) needs clearer inline help when hosting a room so players understand how to connect (same-machine `SC-XXXX` vs. two-way Manual Invite → Answer token exchange) and common checks (disable VPNs/strict UDP blockers, verify both Invite and Answer tokens are applied, and check Symmetric NAT / firewall rules).
+* **WebRTC P2P Fallback Is Same-Machine Only & Needs Lobby Help (Dedicated Server Path Is Implemented)**:
+  * **Root Cause**: With `VITE_MULTIPLAYER_SERVER_URL` unset, room-code signaling (`BroadcastChannelSignalingTransport`) only works across tabs on the same machine/origin, and manual SDP/ICE tokens can fail across strict NATs or incomplete ICE gathering (no TURN relay). Cross-network play is solved by the dedicated headless server (`wss://` on `TCP 443`, players need zero inbound ports).
+  * **Firewall & Port Requirements (WebRTC fallback only)**: Allow **outbound UDP `19302`** (`stun:stun.l.google.com:19302`) and **outbound/ephemeral UDP `49152–65535`** for ICE hole-punching; static router port forwarding does not help. Symmetric NAT / strict corporate firewalls would need a TURN relay (**inbound `UDP/TCP 3478`**, **`TCP 5349` / `443`**, **`UDP 49152–65535`**).
+  * **Lobby "Creating Room" Help Needed (WebRTC fallback only)**: The Host/Join lobbies (`src/client/ui/menuController.ts`) need clearer inline help for the manual Invite → Answer token exchange and common checks (disable VPNs/strict UDP blockers, verify both tokens are applied, Symmetric NAT / firewall rules).
 
 ### Planned Feature Execution Order
 1. **In-Game Codex / Wiki & Interactive 3D Model Viewer (`feature/ingame-codex-wiki`)**
